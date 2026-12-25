@@ -1,0 +1,184 @@
+# PortMaster specs
+
+Central record of requirements and design specs for the OpenSK PortMaster port.
+Append new specs here (keep IDs stable); do not implement a pending spec just because it is listed.
+
+Status values: `done`, `in progress`, `pending`, `blocked`.
+
+| ID | Area | Title | Status |
+|---|---|---|---|
+| S-001 | Platform | OpenSK-Vita to PortMaster port | in progress |
+| S-002 | Renderer | Native GLES 3.0/3.1 backend (Vulkan later) | in progress |
+| S-003 | Video | Resolution, aspect ratio and adjustable render resolution | in progress |
+| S-004 | HUD | HUD switches between 4:3 and 16:9 based on resolution | pending implementation |
+| S-005 | Performance | Configurable frame target below 60 FPS | in progress |
+| S-006 | Performance | Configurable draw distance | in progress |
+| S-007 | Settings | General settings and control remapping | in progress |
+| S-008 | Data | PC-side conversion; user-provided converted game data only | done (workflow) |
+| S-009 | Packaging | PortMaster main-package rules and deliverables | pending |
+| S-010 | Performance | Must deliver good playable performance | in progress |
+
+## S-001 — OpenSK-Vita to PortMaster port
+
+- Target: PortMaster (principal package), reusing the existing OpenSK engine and PC-side data
+  converters.
+- Architecture: SceGxm compatibility shim over GLES plus small isolated platform/config/renderer
+  hooks; no game-logic rewrite.
+- Platform: PortMaster host platform with SDL2 video/input/audio; render thread off
+  (single-threaded GL on PortMaster).
+- Game data: converted on PC with the existing converters and copied to the device by the user.
+- Content rules: follow `portmaster-ai-complete-reference.md` Part 0. Never ship, fetch, link to,
+  or download game data; never bypass DRM. Note: Skyrim is actively marketed / the 2011 edition is
+  unlisted on Steam, so the multiverse/crew approval question must be flagged before main PortMaster
+  submission.
+- Do not commit or ship fake screenshots; screenshots must be real gameplay captures.
+- Do not bundle SDL2/libGL/libEGL/libGLESv2; use the system SDL2 and GLES libraries.
+
+## S-002 — Native GLES 3.0/3.1 renderer
+
+- Native GLES 3.0/3.1 renderer first; Vulkan is a later backend.
+- Reuse the existing `engine/gfx/vita/*.c` renderer logic on top of a SceGxm -> GLES compatibility
+  shim.
+- Translate all Cg shaders offline at build time to GLSL ES 3.00; reuse gxmcheck metadata for
+  reflection.
+- Shader/state pipeline: lazy GLSL compile/link keyed by `(vs_gxp, fs_gxp)`, default uniforms from
+  CPU buffers, UBOs, sampler texture units (vertex `8+unit`, fragment `unit`).
+- Textures: cache GL textures, unswizzle Morton layout per `gfx_tl_swizzle_index`, use native
+  S3TC/RGTC when available and CPU decode BC1-5 to RGBA8 otherwise; share render-target-backed
+  textures with descriptors (display, localmap, post/glow, shadow raw/lit/atlas); map swizzled
+  shadow tile origin by Morton tile index.
+- Buffers: static GPU buffers uploaded once; per-frame streams for ring/cskin/untracked data;
+  instanced GXM draws map to `glDrawElementsInstanced`.
+- Presentation: draw display surface with aspect-preserving letterbox/pillarbox or stretch based
+  on the display aspect mode.
+
+## S-003 — Resolution, aspect and adjustable render resolution
+
+- Default render resolution: `640x480` (4:3).
+- Supported render sizes include: `960x544`, `640x480`, `800x600`, `960x720`, `1024x768`,
+  `640x360`, `854x480`, `960x540`, `1280x720`, `720x408`, `640x368`, `480x272`.
+- Internal world/UI aspect comes from config `aspect` when fixed, otherwise from the render
+  resolution.
+- Virtual UI canvas stays square-pixel: width `960`, height `round(960 / aspect)` (16:9 ~ 544/540,
+  4:3 = 720).
+- Display mode (letterbox/pillarbox/stretch) is separate from internal aspect:
+  `aspect=auto` follows render aspect, fixed modes use the configured ratio, `stretch` fills the
+  window.
+- Resolution/aspect is configurable in `conf/opensk.cfg`; see S-007 for in-game settings.
+- The engine must not distort the 3D view or UI when changing aspect; FOV/aspect handling uses the
+  configured internal aspect.
+
+## S-004 — HUD 4:3 / 16:9 layout switching
+
+- The in-game HUD must switch between a 4:3 layout and a 16:9 layout based on the selected render
+  resolution / effective aspect ratio.
+- The HUD must not be stretched with the framebuffer. Each mode keeps original element
+  proportions (square virtual pixels) and changes layout anchors/positions to fit the active
+  aspect ratio.
+
+Expected behavior:
+
+- **16:9** (`aspect ≈ 16/9`, e.g. `854x480`, `960x540`, `960x544`, `1280x720`): use the 16:9 HUD
+  layout. The baked Skyrim HUD is authored on 960x544; keep the original top/center/bottom
+  placement inside a 16:9 canvas. The 4 px difference between 540 and 544 must not clip HUD
+  elements off-screen.
+- **4:3** (`aspect ≈ 4/3`, e.g. `640x480`, `800x600`, `1024x768`, `960x720`): use the 4:3 HUD
+  layout (virtual canvas 960x720).
+  - Top elements (compass, enemy bar, location banner) stay anchored to the top.
+  - Center elements (crosshair, prompts, quest notifications) stay vertically centered.
+  - Bottom elements (health/magicka/stamina meters, charge meters, subtitles, bottom messages,
+    "Back" hint) stay anchored to the bottom.
+  - Preserve element sizes; do not vertically stretch sprites or fonts.
+  - No HUD element may move outside the visible canvas.
+- Other aspect ratios follow the same anchor rules between the 4:3 and 16:9 layouts where
+  applicable.
+- Both HUD paths must behave consistently:
+  - baked HUD from `hud.osk` (`hud_art_build`, subtitles, messages, quest updates, sneak, arrow,
+    location, help, "You Died");
+  - fallback rect/text HUD in `hud.c` when `hud.osk` is absent.
+
+Layout source of truth:
+
+- Derive aspect from the effective render resolution / configured internal aspect
+  (`osk_pm_config_internal_aspect`, `osk_ui_screen_w/screen_h`), not a single hardcoded height
+  threshold.
+- The HUD layout should update when the configured resolution/aspect changes, so a 4:3 resolution
+  selects the 4:3 layout and a 16:9 resolution selects the 16:9 layout.
+- Startup config (`conf/opensk.cfg` `resolution=`/`aspect=`) is the minimum path; runtime
+  resolution/aspect changes should recompute the layout on the next built frame.
+
+Acceptance checks:
+
+- `640x480` or `800x600` renders the 4:3 HUD: compass at top, crosshair at vertical center,
+  meters/subtitles at bottom, everything inside 960x720.
+- `854x480`, `960x544` and `1280x720` render the 16:9 HUD: elements stay inside the visible 16:9
+  canvas with no bottom clipping at 960x540 and match the original 960x544 layout.
+- Same HUD state (compass + crosshair + three meters + subtitle) at 4:3 and 16:9: sizes identical,
+  anchors preserved, no stretching.
+- Fallback rect HUD without `hud.osk` behaves as above.
+- Switching 4:3/16:9 does not require re-authoring `hud.osk` or manually selecting a HUD layout
+  separate from the resolution.
+
+Implementation notes (current known gap):
+
+- Current baked-HUD adaptation is a post-build vertical remap gated by `osk_ui_screen_h() > 545`,
+  which handles taller 4:3 canvases but not the 16:9 960x540 case and is not explicitly tied to a
+  4:3/16:9 layout decision. It also needs verification across all HUD elements and fallback HUD.
+
+## S-005 — Configurable frame target below 60 FPS
+
+- Default target: 30 FPS.
+- Configurable frame target lower than 60 FPS (`conf/opensk.cfg` `fps=`), range 10..60.
+- Mapping: 60 -> vblank 1, 30 -> vblank 2, 20 -> vblank 3, 15 -> vblank 4; 40 -> pacing 40 /
+  vblank 1; other values use the platform FPS cap with `vblank_interval=0`.
+- Main-loop dt quantizes only when `vblank_interval > 0`.
+
+## S-006 — Configurable draw distance
+
+- Configurable draw distance (`draw_distance=`, range 1.0..10.0, default 1.0).
+- Applied through the quality profile (`osk_quality_apply_drawdist`) and logged.
+
+## S-007 — General settings and control remapping
+
+- General settings exposed through the existing menu/settings UI where available, with PortMaster
+  config (`conf/opensk.cfg`) as fallback/startup override.
+- Config keys/defaults: `resolution=640x480`, `aspect=auto`, `fps=30`, `draw_distance=1.0`,
+  `shadows=on`, `shadow_quality=2`, `deadzone=0.20`, `fov=0`, `profile=m2`.
+- Shadow settings: `shadows=on|off`, `shadow_quality=0..3`; FOV override `fov=0` (game default) or
+  60..110.
+- Deadzone configurable (default 0.20).
+- Control remapping must be available in-game, including for the fallback UI if the SWF UI is not
+  used; settings persist in the save/settings file.
+- In-game PortMaster options menu (or equivalent accessible settings path) should let the user
+  adjust resolution, aspect, FPS target, draw distance, shadows and controls.
+
+## S-008 — User-provided game data / PC conversion workflow
+
+- Convert Skyrim data on PC with the existing converters and copy the converted files to the
+  device (expected under `gamedata/`).
+- Document the conversion workflow and required converted files/paks in the package README.
+- Ship no game data, fetch/link to no unofficial sources, and include no DRM bypass.
+
+## S-009 — PortMaster packaging
+
+- Follow `portmaster-ai-complete-reference.md` (Part 1 packaging, launcher, `port.json` v4,
+  `gameinfo.xml`, README, gptokeyb2, licenses, screenshot/cover, data checks).
+- Package layout (PR/submission format): `port.json`, `README.md`, `gameinfo.xml`, cover/screenshot
+  only from real gameplay captures, `OpenSK.sh` launcher (capitalized, ends in `.sh`), `patches/`,
+  and lowercase port folder with binary suffixed by `$DEVICE_ARCH` plus minimal bundled libs.
+- Launch script: standard PortMaster boilerplate, gptokeyb2 kill-switch/control mapping as
+  required, `pm_message`/`pm_show_error` for all player-facing messages, data presence check,
+  restore executable bit at runtime; commit `.sh` as mode 644.
+- Include `conf/opensk.cfg` default, `gamedata/PUT_SKYRIM_FILES_HERE.txt` placeholder, and
+  `licenses/` (engine MIT license and third-party notices as applicable).
+- Review the Skyrim / main-PortMaster approval caveat in S-001 before submission.
+
+## S-010 — Performance target
+
+- The port should deliver good playable performance on the target handheld (measure on real
+  hardware; desktop GLES tests are only a sanity check).
+- Optimize shim CPU overhead: cache static index max/attribute state, avoid redundant GL calls,
+  prelink shader pairs to avoid gameplay hitches, evaluate color/depth readback costs and PBO
+  strategy, and profile present/UI costs.
+- Keep configurable quality/resolution/FPS/draw-distance controls so the user can trade quality for
+  frame rate.
