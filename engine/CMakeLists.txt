@@ -24,7 +24,7 @@ osk_add_module(audio    DEPS osk_core osk_platform VITA_LIBS SceAudio_stub HOST_
 osk_add_module(dialogue DEPS osk_core osk_quest osk_script osk_audio)
 osk_add_module(save     DEPS osk_core osk_platform)
 osk_add_module(chargen  DEPS osk_core osk_asset HOST_LIBS m VITA_LIBS m) # T-CHARGEN: race menu data + player look
-osk_add_module(swf      HOST_LIBS m VITA_LIBS m) # Skyrim's interface movies at run time
+osk_add_module(swf      DEPS osk_core HOST_LIBS m VITA_LIBS m) # Skyrim's interface movies at run time
 osk_add_module(ui       DEPS osk_core osk_asset osk_quest osk_save osk_inventory osk_chargen osk_hud osk_swf osk_game osk_fx)
 # Save header build hash (informational): git hash prefix at configure time.
 execute_process(COMMAND git rev-parse --short=8 HEAD WORKING_DIRECTORY ${OSK_ROOT}
@@ -32,14 +32,24 @@ execute_process(COMMAND git rev-parse --short=8 HEAD WORKING_DIRECTORY ${OSK_ROO
 if(TARGET osk_save AND OSK_GIT_HASH MATCHES "^[0-9a-f]+$")
   target_compile_definitions(osk_save PRIVATE OSK_SAVE_GIT_HASH=0x${OSK_GIT_HASH}u)
 endif()
-osk_add_module(gfx      VITA_ONLY DEPS osk_core osk_platform osk_asset
-  VITA_LIBS SceGxm_stub SceDisplay_stub SceSysmem_stub SceProcessmgr_stub SceLibKernel_stub)
+if(OSK_PORTMASTER)
+  file(GLOB _osk_gfx_pm_srcs CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/gfx/*.c ${CMAKE_CURRENT_SOURCE_DIR}/gfx/vita/*.c ${CMAKE_CURRENT_SOURCE_DIR}/gfx/portmaster/*.c)
+  add_library(osk_gfx STATIC ${_osk_gfx_pm_srcs})
+  target_include_directories(osk_gfx PUBLIC ${OSK_ROOT}/engine ${OSK_SHARED_INCLUDE})
+  target_include_directories(osk_gfx PRIVATE ${OSK_ROOT}/compat/portmaster/include)
+  target_compile_options(osk_gfx PRIVATE -O2)
+  target_link_libraries(osk_gfx PUBLIC osk_core osk_platform osk_asset)
+else()
+  osk_add_module(gfx      VITA_ONLY DEPS osk_core osk_platform osk_asset
+    VITA_LIBS SceGxm_stub SceDisplay_stub SceSysmem_stub SceProcessmgr_stub SceLibKernel_stub)
+endif()
 option(OSK_GXMCHECK "Computer build: osk-sim-gxm, the real renderer on a checking stand-in for SceGxm (gfx/gxmcheck/README.md)" OFF)
 if(OSK_GXMCHECK AND NOT VITA)
   add_subdirectory(gfx/gxmcheck)
 endif()
 add_subdirectory(shaders)
-if(VITA AND TARGET osk_gfx AND TARGET osk_shaders)
+if((VITA OR OSK_PORTMASTER) AND TARGET osk_gfx AND TARGET osk_shaders)
   get_target_property(_gfx_type osk_gfx TYPE)
   if(NOT _gfx_type STREQUAL "INTERFACE_LIBRARY")
     target_link_libraries(osk_gfx PUBLIC osk_shaders)

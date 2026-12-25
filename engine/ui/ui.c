@@ -19,8 +19,8 @@
 /* Layout: 960x544, 12 px glyph advance, 18 px line pitch (gfx debug text). */
 #define GW 12
 #define LH 18
-#define SCREEN_W 960
-#define SCREEN_H 544
+#define SCREEN_W ((int)osk_ui_screen_w())
+#define SCREEN_H ((int)osk_ui_screen_h())
 
 #define C_WHITE 0xffffffffu
 #define C_GOLD 0xff40d0ffu
@@ -880,7 +880,7 @@ int osk_ui_build_art(OskHudList *o, const OskUiContext *c) {
     if (!v) return 0;
     if (U.screen == OSK_UI_TWEEN && osk_hud_view_sprite(v, "tween_compass") &&
         osk_hud_view_sprite(v, "text_tween_map")) {
-        osk_hud_rect(o, 0, 0, 960, 544, 0xa0000000u);
+        osk_hud_rect(o, 0, 0, (f32)SCREEN_W, (f32)SCREEN_H, 0xa0000000u);
         ui_menu_sprite(o, "tween_compass");
         int selected = U.m[OSK_UI_TWEEN].sel;
         if (selected) {
@@ -897,7 +897,7 @@ int osk_ui_build_art(OskHudList *o, const OskUiContext *c) {
     }
     if (U.screen == OSK_UI_SKILLS && osk_hud_view_sprite(v, "sys_chrome") &&
         osk_hud_view_sprite(v, "tween_meter_empty")) {
-        osk_hud_rect(o, 0, 0, 960, 544, 0xc0000000u);
+        osk_hud_rect(o, 0, 0, (f32)SCREEN_W, (f32)SCREEN_H, 0xc0000000u);
         ui_menu_sprite(o, "sys_chrome");
         ui_menu_anchor(o, "text_sys_StatsTab", 1.f, "SKILLS");
         const OskHudSprite *meter = osk_hud_view_sprite(v, "tween_meter_empty");
@@ -954,7 +954,7 @@ int osk_ui_build_art(OskHudList *o, const OskUiContext *c) {
          osk_hud_view_sprite(v, "text_sys_cat6") && osk_hud_view_sprite(v, "text_sys_setting5")) {
         char date[32];
         fmt_clock(date, sizeof date, c->hour, c->day);
-        if (U.root == OSK_UI_TITLE) osk_hud_rect(o, 0, 0, 960, 544, 0xff000000u);
+        if (U.root == OSK_UI_TITLE) osk_hud_rect(o, 0, 0, (f32)SCREEN_W, (f32)SCREEN_H, 0xff000000u);
         ui_menu_system(o, date);
         if (U.screen == OSK_UI_PAUSE) {
             ui_menu_system_categories(o, k_pause, P_COUNT, U.m[OSK_UI_PAUSE].sel);

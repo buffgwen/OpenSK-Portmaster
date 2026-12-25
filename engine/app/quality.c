@@ -11,9 +11,13 @@
 #include "core/log.h"
 
 void osk_quality_snap_res(u32 *w, u32 *h) {
-    if (*w == 720 && *h == 408) return;
-    if (*w == 640 && *h == 368) return;
-    if (*w == 480 && *h == 272) return; /* diagnostics only (not used by a profile) */
+    static const u16 k[][2] = {
+        {960, 544}, {640, 480}, {800, 600}, {960, 720}, {1024, 768},
+        {640, 360}, {854, 480}, {960, 540}, {1280, 720},
+        {720, 408}, {640, 368}, {480, 272}
+    };
+    for (u32 i = 0; i < (u32)(sizeof k / sizeof k[0]); i++)
+        if (*w == k[i][0] && *h == k[i][1]) return;
     *w = 960;
     *h = 544;
 }

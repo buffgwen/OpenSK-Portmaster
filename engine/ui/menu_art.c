@@ -1,4 +1,5 @@
 #include "ui/menu_art.h"
+#include "core/ui_metrics.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +21,7 @@ void ui_menu_anchor(OskHudList *o, const char *name, f32 alpha, const char *text
     osk_hud_view_anchor_font(&V, o, name, font, 0, alpha, 0, text);
 }
 void ui_menu_title(OskHudList *o, const char *const *labels, int count, int selected, const int *enabled) {
-    osk_hud_rect(o, 0, 0, 960, 544, 0xff000000u);
+    osk_hud_rect(o, 0, 0, osk_ui_screen_w(), osk_ui_screen_h(), 0xff000000u);
     ui_menu_sprite(o, "title_logo");
     ui_menu_sprite(o, "title_arrow");
     // CenteredScrollingList: Entry5 stays selected. Rows fill outwards without wrapping.

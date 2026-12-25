@@ -22,7 +22,9 @@
       "toolchainFile": "${sourceDir}/cmake/arm-linux-gnueabihf.cmake",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" } },
     { "name": "vita", "generator": "Ninja", "binaryDir": "${sourceDir}/build/vita",
-      "cacheVariables": { "OSK_TARGET_VITA": "ON", "CMAKE_BUILD_TYPE": "Release" } }
+      "cacheVariables": { "OSK_TARGET_VITA": "ON", "CMAKE_BUILD_TYPE": "Release" } },
+    { "name": "portmaster", "generator": "Ninja", "binaryDir": "${sourceDir}/build/portmaster",
+      "cacheVariables": { "OSK_PORTMASTER": "ON", "CMAKE_BUILD_TYPE": "RelWithDebInfo" } }
   ],
   "buildPresets": [
     { "name": "host", "configurePreset": "host", "jobs": 8 },
@@ -30,7 +32,8 @@
     { "name": "host-tsan", "configurePreset": "host-tsan", "jobs": 8 },
     { "name": "host-gxm", "configurePreset": "host-gxm", "jobs": 8 },
     { "name": "arm32", "configurePreset": "arm32", "jobs": 4 },
-    { "name": "vita", "configurePreset": "vita", "jobs": 8 }
+    { "name": "vita", "configurePreset": "vita", "jobs": 8 },
+    { "name": "portmaster", "configurePreset": "portmaster", "jobs": 8 }
   ],
   "testPresets": [
     { "name": "host", "configurePreset": "host",

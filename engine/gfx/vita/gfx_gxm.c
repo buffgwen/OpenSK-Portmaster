@@ -11,7 +11,12 @@
  */
 #include "gfx/gfx_bench.h"
 #include "gfx/gfx_luma.h"
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
 #include <arm_neon.h>
+#define GFX_HAVE_NEON 1
+#else
+#define GFX_HAVE_NEON 0
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdatomic.h>
@@ -84,6 +89,9 @@ static int pool_create(GfxPool *p, const char *name, SceKernelMemBlockType type,
 
 static void pool_destroy(GfxPool *p) {
     if (p->uid < 0 || !p->base) return;
+#ifdef OSK_PORTMASTER
+    gfx_pm_mem_freed(p->base, p->size);
+#endif
     sceGxmUnmapMemory(p->base);
     sceKernelFreeMemBlock(p->uid);
     p->uid = -1;
@@ -105,6 +113,9 @@ int gfx_mem_alloc(u32 size, u32 align, int prefer, GfxMem *out) {
             out->ptr = p->base + off;
             out->node = node;
             out->pool = (u8)pi;
+#ifdef OSK_PORTMASTER
+            gfx_pm_track_mem(out->ptr, p->nodes[node].size);
+#endif
             return 0;
         }
     }
@@ -115,6 +126,10 @@ int gfx_mem_alloc(u32 size, u32 align, int prefer, GfxMem *out) {
 
 void gfx_mem_free_now(const GfxMem *m) {
     if (!m->ptr || m->node == GFX_NONE) return;
+#ifdef OSK_PORTMASTER
+    u32 psz = g_gfx.pool[m->pool].nodes[m->node].size;
+    gfx_pm_untrack_mem(m->ptr, psz);
+#endif
     gfx_range_free(&g_gfx.pool[m->pool].range, m->node);
 }
 
@@ -182,8 +197,14 @@ static void wait_frame(u32 frame) {
 
 static void retire_frees(void) {
     GfxDeferEntry e;
-    while (gfx_defer_pop(&g_gfx.defer, g_gfx.completed, &e))
+    while (gfx_defer_pop(&g_gfx.defer, g_gfx.completed, &e)) {
+#ifdef OSK_PORTMASTER
+        GfxPool *pp = &g_gfx.pool[e.pool];
+        if (e.node != GFX_NONE && pp->base)
+            gfx_pm_untrack_mem(pp->base + pp->nodes[e.node].offset, pp->nodes[e.node].size);
+#endif
         gfx_range_free(&g_gfx.pool[e.pool].range, e.node);
+    }
 }
 
 u32 osk_gfx_frame_index(void) { return g_gfx.frame; }
@@ -224,7 +245,11 @@ static void luma_read(const DisplayData *d) {
         for (u32 i = 0; i < OSK_LUMA_GX; i++, k++) {
             u32 x, y, c[OSK_LUMA_RUN], r = 0, g = 0, bl = 0, white = 0, black = 0;
             osk_luma_point(phase, i, j, d->width, d->height, &x, &y);
+#if GFX_HAVE_NEON
             vst1q_u32(c, vld1q_u32(px + y * d->pitch + x)); /* 4 pixels cost one read of uncached memory */
+#else
+            for (u32 t = 0; t < 4u; t++) c[t] = px[(size_t)y * d->pitch + x + t];
+#endif
             for (u32 n = 0; n < OSK_LUMA_RUN; n++) {
                 const u32 cr = c[n] & 0xFFu, cg = (c[n] >> 8) & 0xFFu, cb = (c[n] >> 16) & 0xFFu;
                 r += cr, g += cg, bl += cb;
@@ -435,7 +460,19 @@ static u8 diag_toggle(const char *file, const char *env, u8 def, int *from_file,
 #define CHECK(call, what) do { int _e = (call); if (_e < 0) { GFX_LOGE("%s: 0x%08X", what, _e); return OSK_ERR_GPU; } } while (0)
 
 /* T-M3 render sizes (sceDisplay framebuffer sizes; stride rounded up to 64 px) */
+#ifdef OSK_PORTMASTER
+static const u16 k_res[GFX_RES_COUNT][2] = {
+    {960, 544}, {640, 480}, {800, 600}, {960, 720}, {1024, 768},
+    {640, 360}, {854, 480}, {960, 540}, {1280, 720},
+    {720, 408}, {640, 368}, {480, 272}
+};
+#define GFX_MAX_RES_W 1280u
+#define GFX_MAX_RES_H 768u
+#else
 static const u16 k_res[GFX_RES_COUNT][2] = {{960, 544}, {720, 408}, {640, 368}, {480, 272}};
+#define GFX_MAX_RES_W GFX_W
+#define GFX_MAX_RES_H GFX_H
+#endif
 static u32 res_index(u32 w, u32 h) {
     for (u32 i = 0; i < GFX_RES_COUNT; i++)
         if (k_res[i][0] == w && k_res[i][1] == h) return i;
@@ -616,7 +653,8 @@ OskResult osk_gfx_init(const OskGfxConfig *cfg) {
     g_gfx.rstride = GFX_STRIDE;
     g_gfx.pl_cap = 4;
 
-    const u32 fb_size = 4u * GFX_STRIDE * GFX_H;
+    const u32 max_stride = OSK_ALIGN_UP(GFX_MAX_RES_W, 64u);
+    const u32 fb_size = 4u * max_stride * GFX_MAX_RES_H;
     for (int i = 0; i < GFX_DISPLAY_BUFFERS; i++) {
         if (gfx_mem_alloc(fb_size, 256u << 10, GFX_POOL_CDRAM, &g_gfx.disp_mem[i])) {
             GFX_LOGE("display buffer %d allocation failed", i);
@@ -633,7 +671,7 @@ OskResult osk_gfx_init(const OskGfxConfig *cfg) {
         CHECK(sceGxmSyncObjectCreate(&g_gfx.disp_sync[i]), "sceGxmSyncObjectCreate");
     }
     {
-        u32 dw = OSK_ALIGN_UP(GFX_W, SCE_GXM_TILE_SIZEX), dh = OSK_ALIGN_UP(GFX_H, SCE_GXM_TILE_SIZEY);
+        u32 dw = OSK_ALIGN_UP(GFX_MAX_RES_W, SCE_GXM_TILE_SIZEX), dh = OSK_ALIGN_UP(GFX_MAX_RES_H, SCE_GXM_TILE_SIZEY);
         if (gfx_mem_alloc(4 * dw * dh, SCE_GXM_DEPTHSTENCIL_SURFACE_ALIGNMENT, GFX_POOL_MAIN, &g_gfx.depth_mem)) {
             GFX_LOGE("depth buffer allocation failed");
             return OSK_ERR_NOMEM;
@@ -662,6 +700,9 @@ OskResult osk_gfx_init(const OskGfxConfig *cfg) {
         GFX_LOGE("frame ring allocation failed");
         return OSK_ERR_NOMEM;
     }
+#ifdef OSK_PORTMASTER
+    gfx_pm_mark_dynamic(g_gfx.ring_mem.ptr, g_gfx.ring_seg_size * GFX_FRAMES_IN_FLIGHT);
+#endif
 
     /* ---- shader patcher ---- */
     const u32 pbuf_size = 1024u << 10, vusse_size = 1280u << 10, fusse_size = 256u << 10;
@@ -725,6 +766,9 @@ OskResult osk_gfx_init(const OskGfxConfig *cfg) {
                 g_gfx.cskin_base = (u8 *)base;
                 g_gfx.cskin_seg = (u8 *)base;
                 g_gfx.cskin_seg_size = GFX_CSKIN_RING_SEG;
+#ifdef OSK_PORTMASTER
+                gfx_pm_mark_dynamic(base, total);
+#endif
             } else {
                 if (uid >= 0) sceKernelFreeMemBlock(uid);
                 GFX_LOGE("T-NEON: failed to allocate %u KB uncached MAIN ring for cpu_skin; falling back to GPU skinning",
@@ -932,6 +976,9 @@ void osk_gfx_shutdown(void) {
 
 void osk_gfx_begin_frame(void) {
     if (!g_gfx.initialised || g_gfx.in_scene) return;
+#ifdef OSK_PORTMASTER
+    gfx_pm_begin_frame();
+#endif
     g_gfx.frame_open = 1;
     g_gfx.frame_t0 = gfx_time_us();
     /* T-P3 wait_begin_us: only the waits (this frame's ring segment, a GPU timing drain, sceGxmBeginScene's display

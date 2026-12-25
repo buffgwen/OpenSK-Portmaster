@@ -438,7 +438,7 @@ static void sky_patch(const SkyCam *c, int img, const f32 th[2], const f32 t[2],
     if (!sky_point(c, th[0], t[1], &x[0], &y[0]) || !sky_point(c, th[1], t[1], &x[1], &y[1]) || !sky_point(c, th[1], t[0], &x[2], &y[2]) ||
         !sky_point(c, th[0], t[0], &x[3], &y[3]))
         return;
-    if (fmaxf(x[1], x[2]) < 0 || fminf(x[0], x[3]) > 960 || fmaxf(y[2], y[3]) < 0 || fminf(y[0], y[1]) > 544) return;
+    if (fmaxf(x[1], x[2]) < 0 || fminf(x[0], x[3]) > (f32)UI_SCREEN_W || fmaxf(y[2], y[3]) < 0 || fminf(y[0], y[1]) > (f32)UI_SCREEN_H) return;
     quad(img, x, y, uv[0], uv[1], uv[2], uv[3], rgba);
 }
 static void draw_sky(void) {
@@ -520,7 +520,7 @@ static void draw_star(const Node *n, P3 p, int id) {
     square(x, y, (st ? 0.65f : 0.45f) * s, 0, 256.f / 512, 0, 384.f / 512, 0.5f, tint(core[st], 0.9f * tw));
 }
 static void skills_draw(void) {
-    const f32 sx[4] = {0, 960, 960, 0}, sy[4] = {0, 0, 544, 544};
+    const f32 sx[4] = {0, (f32)UI_SCREEN_W, (f32)UI_SCREEN_W, 0}, sy[4] = {0, 0, (f32)UI_SCREEN_H, (f32)UI_SCREEN_H};
     sky_poll();
     quad(0, sx, sy, 0, 0, 0, 0, 0xff000000u);
     if (!F.ready) return;
@@ -548,7 +548,7 @@ static void names(void) {
             const Node *n = &q->n[i];
             const P3 p = place(V.at, n, up_of(n));
             if (p.y < 1.f) continue;
-            const f32 x = (480.f + TREE_F * p.x / p.y) / 960.f, y = (272.f - TREE_F * p.z / p.y) / 544.f;
+            const f32 x = ((f32)UI_SCREEN_W * 0.5f + TREE_F * p.x / p.y) / (f32)UI_SCREEN_W, y = ((f32)UI_SCREEN_H * 0.5f - TREE_F * p.z / p.y) / (f32)UI_SCREEN_H;
             if (x < -0.1f || x > 1.1f || y < 0.f || y > 0.8f) continue;
             OskRecPerk r;
             char name[96] = "", html[200];

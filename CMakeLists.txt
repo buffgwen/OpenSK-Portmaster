@@ -1,7 +1,10 @@
 # OpenSK-Vita root build.
-#   Host  (converter, tests, host builds of portable engine modules):  cmake --preset host
-#   Vita  (engine VPK, uses $VITASDK toolchain):                         cmake --preset vita
+#   Host       (converter, tests, host builds of portable engine modules):  cmake --preset host
+#   Vita       (engine VPK, uses $VITASDK toolchain):                         cmake --preset vita
+#   PortMaster (Linux handheld port, SDL2 + OpenGL ES 3):                    cmake --preset portmaster
 cmake_minimum_required(VERSION 3.20)
+
+option(OSK_PORTMASTER "Build the PortMaster (SDL2 + OpenGL ES 3) port" OFF)
 
 if(OSK_TARGET_VITA AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
   if(NOT DEFINED ENV{VITASDK})
@@ -31,6 +34,24 @@ if(VITA)
   set(OSK_ARCH_FLAGS -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb)
   add_compile_options(${OSK_ARCH_FLAGS} -O2 -g -ffunction-sections -fdata-sections -fno-strict-aliasing -fno-math-errno)
   add_link_options(-Wl,--gc-sections)
+elseif(OSK_PORTMASTER)
+  if(VITA)
+    message(FATAL_ERROR "OSK_PORTMASTER and OSK_TARGET_VITA are exclusive")
+  endif()
+  set(OSK_PLATFORM host)
+  add_compile_definitions(OSK_HOST=1 OSK_PORTMASTER=1)
+  if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo)
+  endif()
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_compile_definitions(_GNU_SOURCE=1)
+    link_libraries(m)
+  endif()
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(SDL2 REQUIRED sdl2)
+  pkg_check_modules(GLESV2 REQUIRED glesv2) # NO_GL_ALLOW
+  include_directories(${SDL2_INCLUDE_DIRS} ${GLESV2_INCLUDE_DIRS}) # NO_GL_ALLOW
+  link_libraries(${SDL2_LIBRARIES} ${GLESV2_LIBRARIES}) # NO_GL_ALLOW
 else()
   set(OSK_PLATFORM host)
   add_compile_definitions(OSK_HOST=1)
@@ -96,10 +117,14 @@ endif()
 # Engine modules (portable ones build on host too, for tests).
 add_subdirectory(engine)
 
-if(NOT VITA)
+if(OSK_PORTMASTER)
+  # The PortMaster port ships only the game executable (no host converter/tests/bench tools).
+elseif(NOT VITA)
   add_subdirectory(tools)
   add_subdirectory(tests)
 else()
   add_subdirectory(tools/usblink)
 endif()
-add_subdirectory(bench)
+if(NOT OSK_PORTMASTER)
+  add_subdirectory(bench)
+endif()

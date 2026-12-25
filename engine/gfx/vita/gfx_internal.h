@@ -20,7 +20,11 @@
 #define GFX_W 960
 #define GFX_H 544
 #define GFX_STRIDE 960
+#ifdef OSK_PORTMASTER
+#define GFX_RES_COUNT 12         /* PortMaster: 4:3, 16:9, and legacy T-M3 render sizes */
+#else
 #define GFX_RES_COUNT 4          /* T-M3 render sizes: 960x544, 720x408, 640x368, 480x272 (diagnostics) */
+#endif
 #define GFX_DISPLAY_BUFFERS 3
 #define GFX_MAX_PENDING_SWAPS 2
 #define GFX_FRAMES_IN_FLIGHT 3   /* frame ring segments; CPU never gets further ahead than this */
@@ -168,6 +172,15 @@ int gfx_dbg_program_q(int idx, int lazy);
 void gfx_dbg_remap_sync(void);
 /* T-V3: pre-T-V3 twin of a per-draw-block vertex program ("lit_v" -> "lit_legacy_v"), NULL for any other name. */
 const char *gfx_dbg_legacy_vs(const char *vs);
+#ifdef OSK_PORTMASTER
+/* PortMaster renderer shim hooks (engine/gfx/portmaster/gles_gxm.c). */
+void gfx_pm_track_mem(void *ptr, u32 size);
+void gfx_pm_untrack_mem(const void *ptr, u32 size);
+void gfx_pm_mark_dynamic(void *ptr, u32 size);
+void gfx_pm_mem_freed(const void *ptr, u32 size);
+void gfx_pm_texture_dirty(const void *ptr, u32 size);
+void gfx_pm_begin_frame(void);
+#endif
 extern GfxProgram g_gfx_progs[GFX_MAX_PROGRAMS];
 static inline GfxProgram *gfx_program(int idx) {
     return (u32)idx < GFX_MAX_PROGRAMS ? &g_gfx_progs[idx] : NULL;

@@ -14607,6 +14607,7 @@ OskResult osk_app_init(const OskAppConfig *cfg) {
 
     osk_game_settings_defaults(&A.settings);
     if (A.quality.z_far > 0.f) A.settings.z_far = A.quality.z_far;
+    if (cfg->aspect > 0.05f) A.settings.aspect = cfg->aspect; /* PortMaster aspect */
     A.settings.stick_y_down_positive = 0; /* platform input: +y = up */
     {   /* Optional Skyrim.ini / SkyrimPrefs.ini overrides (zero cost when absent). */
         char ini_path[512];

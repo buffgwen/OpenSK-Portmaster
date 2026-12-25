@@ -3490,11 +3490,11 @@ void app_magic_hud(OskHudList *l) {
     if (M.equipped[0] >= 0) hud_text(l, 24, 500, 0xffe0e0e0u, M.spells[M.equipped[0]].name);
     if (M.equipped[1] >= 0) {
         const char *nm = M.spells[M.equipped[1]].name;
-        hud_text(l, OSK_HUD_W - 24 - (int)strlen(nm) * OSK_HUD_GLYPH_W, 500, 0xffe0e0e0u, nm);
+        hud_text(l, OSK_HUD_W - 24 - (int)strlen(nm) * OSK_HUD_GLYPH_W, OSK_HUD_H - 44, 0xffe0e0e0u, nm);
     }
     f32 p = osk_magic_shout_progress(&M.m);
     if (p > 0.f) {
-        int w = 120, x = OSK_HUD_W / 2 - w / 2, y = 512;
+        int w = 120, x = OSK_HUD_W / 2 - w / 2, y = OSK_HUD_H - 32;
         hud_rect(l, x - 1, y - 1, w + 2, 6, 0xA0303030u);
         hud_rect(l, x, y, (int)((1.f - p) * (f32)w), 4, 0xE0D0D0FFu);
     }

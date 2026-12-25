@@ -737,7 +737,7 @@ void hud_art_build(OskHud *h, const OskHudInput *in, OskHudList *o, const f32 ba
     const f32 hs = s_hud_scale, ms = fminf(hs, HUD_METER_SCALE_MAX);
     const OskHudSprite *cf = sprite("compass_frame"), *ch = sprite("crosshair");
     const f32 top_x = cf ? cf->x + cf->w * 0.5f : OSK_HUD_W * 0.5f, top_y = cf ? cf->y : 16.f;
-    const f32 mid_x = ch ? ch->x + ch->w * 0.5f : OSK_HUD_W * 0.5f, mid_y = ch ? ch->y + ch->h * 0.5f : OSK_HUD_H * 0.5f;
+    const f32 mid_x = ch ? ch->x + ch->w * 0.5f : OSK_HUD_W * 0.5f, mid_y = ch ? ch->y + ch->h * 0.5f : 272.f;
     u32 g0 = o->quad_count;
     /* ---- compass */
     const OskHudSprite *strip = sprite("compass_strip");
@@ -885,9 +885,9 @@ void hud_art_build(OskHud *h, const OskHudInput *in, OskHudList *o, const f32 ba
         TextStyle ts = {0};
         if (ra) ts = anchor_style(ra, MEDIUM, 0.f), ts.shadow = 1;
         if (ts.f) {
-            const f32 right = OSK_HUD_W * 0.979f, y = OSK_HUD_H * 0.941f - ts.f->line_height * 0.5f, w = run_width(&ts, in->back, (u32)strlen(in->back));
+            const f32 right = OSK_HUD_W * 0.979f, y = 544.f * 0.941f - ts.f->line_height * 0.5f, w = run_width(&ts, in->back, (u32)strlen(in->back));
             line_box(o, &ts, right - w - 3.f, y, w + 3.f, 0, 0xFFFFFFFFu, in->back, (u32)strlen(in->back));
-            if (b) quad(o, b->image, floorf(right - w - b->w - 6.f), floorf(OSK_HUD_H * 0.941f - b->h * 0.5f), b->w, b->h, b->u, b->v, b->w, b->h, 0xFFFFFFFFu);
+            if (b) quad(o, b->image, floorf(right - w - b->w - 6.f), floorf(544.f * 0.941f - b->h * 0.5f), b->w, b->h, b->u, b->v, b->w, b->h, 0xFFFFFFFFu);
         }
     }
     /* ---- meters: health / magicka / stamina / charge (clip fade timeline + Meter.Update easing) */
@@ -1015,9 +1015,31 @@ void hud_art_build(OskHud *h, const OskHudInput *in, OskHudList *o, const f32 ba
     /* ---- help message (ShowAsHelpMessage): the help slot, left of centre at mid height, as the game draws it */
     if (in->help && in->help[0] && in->help_alpha > 0.f) {
         const u32 a = (u32)(clamp01(in->help_alpha) * 255.f + 0.5f);
-        text_box(o, MEDIUM, 22.f, OSK_HUD_W * 0.08f, OSK_HUD_H * 0.46f, OSK_HUD_W * 0.42f, 0, (a << 24) | 0x00FFFFFFu, in->help);
+        text_box(o, MEDIUM, 22.f, OSK_HUD_W * 0.08f, 544.f * 0.46f, OSK_HUD_W * 0.42f, 0, (a << 24) | 0x00FFFFFFu, in->help);
     }
     /* ---- subtitles */
     if (in->subtitle) osk_hud_subtitle(o, in->subtitle);
-    if (in->dead) text_box(o, MEDIUM, 24.f, 0.f, OSK_HUD_H / 2 - 20, OSK_HUD_W, 2, 0xFFFFFFFFu, "You Died");
+    if (in->dead) text_box(o, MEDIUM, 24.f, 0.f, 272.f - 20.f, OSK_HUD_W, 2, 0xFFFFFFFFu, "You Died");
+#ifdef OSK_PORTMASTER
+    /* The baked HUD movie is authored on 960x544. On taller virtual canvases (4:3 = 960x720) spread the
+     * elements out between the top and bottom anchors while keeping their pixel heights (square pixels). */
+    const f32 nh = osk_ui_screen_h();
+    if (nh > 545.f) {
+        const f32 dy = nh - 544.f;
+        for (u32 i = 0; i < o->quad_count; i++) {
+            OskHudQuad *q = &o->quads[i];
+            f32 yc = q->y + q->h * 0.5f, t = yc / 544.f;
+            if (t < 0.f) t = 0.f;
+            if (t > 1.f) t = 1.f;
+            q->y += dy * t;
+        }
+        for (u32 i = 0; i < o->rect_count; i++) {
+            OskHudRect *r = &o->rects[i];
+            f32 yc = (f32)r->y + (f32)r->h * 0.5f, t = yc / 544.f;
+            if (t < 0.f) t = 0.f;
+            if (t > 1.f) t = 1.f;
+            r->y = (s16)((f32)r->y + dy * t + 0.5f);
+        }
+    }
+#endif
 }

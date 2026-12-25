@@ -167,7 +167,7 @@ half4 main(float2 vUV : TEXCOORD0, half4 vAmb : TEXCOORD1, OSK_VC vVC : TEXCOORD
 #ifdef OSK_MLP
     {
         half3 ml = vSunTS.xyz * rsqrt(max(dot(vSunTS.xyz, vSunTS.xyz), (half)0.0001));
-        half3 mh = vHalfTS * rsqrt(max(dot(vHalfTS, vHalfTS), (half)0.0001));
+        half3 mh = vHalfTS.xyz * rsqrt(max(dot(vHalfTS.xyz, vHalfTS.xyz), (half)0.0001));
         half3 mv = mh * ((half)2.0 * dot(mh, ml)) - ml;   /* tangent-space view vector (towards the eye) */
         half3 ln = (half)uMat[OSK_M_EXTRA0].y * (n - half3(0.0, 0.0, 1.0)) + half3(0.0, 0.0, 1.0);
         half3 pr = ln * ((half)2.0 * dot(mv, ln)) - mv;

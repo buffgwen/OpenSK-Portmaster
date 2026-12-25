@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "gfx_internal.h"
+#include "core/ui_metrics.h"
 #include "world/synth_mesh.h"
 #include "shaders/embed_shaders.h"
 #include "shaders/shader_abi.h"
@@ -159,7 +160,7 @@ u32 gfx_weather_precip_draw(const OskFrameView *v, const GfxSubDraw **out) {
         mb->v[OSK_M_PARAMS][2] = clamp01(density - (f32)n);
         mb->v[OSK_M_UV][0] = rain ? 1.f : cosf(s_spin);
         mb->v[OSK_M_UV][1] = rain ? 0.f : sinf(s_spin);
-        mb->v[OSK_M_UV][2] = rain ? 1.f : (f32)GFX_W / (f32)GFX_H;
+        mb->v[OSK_M_UV][2] = rain ? 1.f : osk_ui_screen_w() / osk_ui_screen_h();
         GfxSubDraw *d = &s_sub[n];
         memset(d, 0, sizeof *d);
         d->diffuse = s_w.spgd_texture;

@@ -10,6 +10,26 @@
 # Options:
 #   OSK_BUILD_SHADERS  (default ON for Vita, OFF for host)  build osk_shaders
 #   OSK_PSP2CGC_FLAGS  extra psp2cgc flags (default "-O3 -Wperf")
+if(OSK_PORTMASTER)
+  find_program(OSK_PYTHON3 python3 REQUIRED)
+  file(GLOB _pm_cg CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*_v.cg ${CMAKE_CURRENT_SOURCE_DIR}/*_f.cg
+       ${CMAKE_CURRENT_SOURCE_DIR}/*.cg ${CMAKE_CURRENT_SOURCE_DIR}/*.h)
+  set(_pm_gen ${CMAKE_CURRENT_BINARY_DIR}/osk_pm_shaders.c)
+  set(_pm_args --cg ${CMAKE_CURRENT_SOURCE_DIR} --out-c ${_pm_gen} --cc ${CMAKE_C_COMPILER})
+  if(OSK_MANY_LIGHTS)
+    list(APPEND _pm_args --many-lights)
+  endif()
+  add_custom_command(
+    OUTPUT ${_pm_gen}
+    COMMAND ${OSK_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/portmaster/gen_gles.py ${_pm_args}
+    DEPENDS ${_pm_cg} ${CMAKE_CURRENT_SOURCE_DIR}/portmaster/gen_gles.py ${CMAKE_CURRENT_SOURCE_DIR}/../gfx/gxmcheck/program_table.py
+    COMMENT "Translating Cg shaders to GLSL ES 3.00 for PortMaster"
+    VERBATIM)
+  add_library(osk_shaders STATIC ${_pm_gen})
+  target_include_directories(osk_shaders PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${OSK_SHARED_INCLUDE})
+  return()
+endif()
+
 option(OSK_BUILD_SHADERS "Compile Cg shaders offline with psp2cgc" ${VITA})
 if(NOT OSK_BUILD_SHADERS)
   return()

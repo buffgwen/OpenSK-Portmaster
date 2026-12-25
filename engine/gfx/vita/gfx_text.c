@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "gfx_internal.h"
+#include "core/ui_metrics.h"
 
 #define ATLAS_W 128
 #define ATLAS_H 64
@@ -385,7 +386,7 @@ static void text_state(void) {
     g_gfx.cur_vb[0] = NULL;
 }
 static void text_draw(const GfxProgram *p, u32 first, u32 quads) {
-    const float screen[4] = {2.0f / GFX_W, -2.0f / GFX_H, -1.0f, 1.0f};
+    const float screen[4] = {2.0f / osk_ui_screen_w(), -2.0f / osk_ui_screen_h(), -1.0f, 1.0f};
     void *vb;
     sceGxmReserveVertexDefaultUniformBuffer(g_gfx.ctx, &vb);
     gfx_uniform_write(vb, &p->vu[GFX_UV_SCREEN], screen, 4);
@@ -557,6 +558,9 @@ static void bd_soften(void) {
         }
         if ((BD.row += 8) >= BD_H) BD.row = 0, BD.stage++;
     }
+#ifdef OSK_PORTMASTER
+    if (BD.stage > 0) gfx_pm_texture_dirty(s_ui_mem[BD.img].ptr, BD_W * BD_H * 4u);
+#endif
     if (BD.stage == 5) free(BD.work), BD.work = NULL;
 }
 
@@ -571,10 +575,11 @@ void osk_gfx_backdrop_draw(int soft) {
     if (!v) return;
     for (int k = 0; k < 2; k++) {
         const u32 c = k ? two : one;
+        const float uw = osk_ui_screen_w(), uh = osk_ui_screen_h();
         v[k * 4 + 0] = (TextVertex){0.f, 0.f, 0.f, 0.f, c, 0};
-        v[k * 4 + 1] = (TextVertex){GFX_W, 0.f, 1.f, 0.f, c, 0};
-        v[k * 4 + 2] = (TextVertex){0.f, GFX_H, 0.f, 1.f, c, 0};
-        v[k * 4 + 3] = (TextVertex){GFX_W, GFX_H, 1.f, 1.f, c, 0};
+        v[k * 4 + 1] = (TextVertex){uw, 0.f, 1.f, 0.f, c, 0};
+        v[k * 4 + 2] = (TextVertex){0.f, uh, 0.f, 1.f, c, 0};
+        v[k * 4 + 3] = (TextVertex){uw, uh, 1.f, 1.f, c, 0};
     }
     text_state();
     GfxProgram *p = gfx_program(g_gfx.prog_text);

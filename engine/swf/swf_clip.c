@@ -1,5 +1,6 @@
 /* Display list and timelines, the player's public interface, drawing. */
 #include "swf_int.h"
+#include "core/ui_metrics.h"
 
 static float wf(u32 w) {
     float f;
@@ -926,8 +927,9 @@ void swf_draw_at(P *p, float scale, float x, float y, const float clip[4], SwfEm
     p->stage_y = was_y;
 }
 void swf_draw(P *p, SwfEmit emit, void *user) {
-    static const float clip[4] = {0, 0, 960, 544};
-    swf_draw_at(p, p->scale, 0, (544.f - wf(p->h[3]) * p->scale) * 0.5f, clip, emit, user);
+    const float sw = osk_ui_screen_w(), sh = osk_ui_screen_h();
+    const float clip[4] = {0, 0, sw, sh};
+    swf_draw_at(p, p->scale, 0, (sh - wf(p->h[3]) * p->scale) * 0.5f, clip, emit, user);
 }
 
 /* ---- player ------------------------------------------------------------------------------------------------------- */

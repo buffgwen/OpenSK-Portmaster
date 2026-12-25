@@ -1367,6 +1367,9 @@ static void shadow_render(void) {
     const u32 slot = g_gfx.frame % GFX_FRAMES_IN_FLIGHT;
     if (S.sun_valid && S.sun_mem[slot].ptr && S.sun_slot_gen[slot] != S.sun_gen) {
         memcpy(S.sun_mem[slot].ptr, S.sun_cpu, SH_SUNMAP_MAX * SH_SUNMAP_MAX);
+#ifdef OSK_PORTMASTER
+        gfx_pm_texture_dirty(S.sun_mem[slot].ptr, SH_SUNMAP_MAX * SH_SUNMAP_MAX);
+#endif
         S.sun_slot_gen[slot] = S.sun_gen;
     }
 

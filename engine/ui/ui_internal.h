@@ -1,3 +1,4 @@
+#include "core/ui_metrics.h"
 /* engine/ui internals shared between ui.c and ui_inventory.c (Agent I1). */
 #ifndef OSK_UI_INTERNAL_H
 #define OSK_UI_INTERNAL_H
@@ -8,8 +9,8 @@
 
 #define UI_GW 12
 #define UI_LH 18
-#define UI_SCREEN_W 960
-#define UI_SCREEN_H 544
+#define UI_SCREEN_W ((int)osk_ui_screen_w())
+#define UI_SCREEN_H ((int)osk_ui_screen_h())
 
 void ui_panel(const OskUiDraw *d, int x, int y, int cols, int rows, int layers);
 void ui_bar(const OskUiDraw *d, int x, int y, int cols);

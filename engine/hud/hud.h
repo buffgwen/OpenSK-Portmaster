@@ -7,13 +7,14 @@
 #define OSK_ENGINE_HUD_H
 
 #include <osk/types.h>
+#include "core/ui_metrics.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define OSK_HUD_W 960
-#define OSK_HUD_H 544
+#define OSK_HUD_W ((int)osk_ui_screen_w())
+#define OSK_HUD_H ((int)osk_ui_screen_h())
 #define OSK_HUD_MAX_RECTS 96
 #define OSK_HUD_MAX_TEXTS 24
 #define OSK_HUD_MAX_MARKERS 16

@@ -7,6 +7,7 @@
 
 #include "core/fidelity.h"
 #include "gfx_internal.h"
+#include "core/ui_metrics.h"
 #include "core/jobs.h"
 #include "gfx/gfx_drawblock.h"
 #include "gfx/gfx_actorshade.h"
@@ -1070,8 +1071,8 @@ static void build_frame_block(OskShFrame *f, const OskFrameView *v) {
         for (u32 i = 0; i < OSK_SUNVERT_KNOTS; i++) f->v[OSK_F_SUNVERT][i] = i == k ? 1.0f - t : i == k + 1u ? t : 0.0f;
     }
     f->v[OSK_F_WATER][3] = (v->interior || v->sky_mode == OSK_SKY_NONE) ? 0.0f : 1.0f; /* no sky to reflect indoors */
-    f->v[OSK_F_SCREEN][0] = 2.0f / GFX_W;
-    f->v[OSK_F_SCREEN][1] = -2.0f / GFX_H;
+    f->v[OSK_F_SCREEN][0] = 2.0f / osk_ui_screen_w();
+    f->v[OSK_F_SCREEN][1] = -2.0f / osk_ui_screen_h();
     f->v[OSK_F_SCREEN][2] = -1.0f;
     f->v[OSK_F_SCREEN][3] = 1.0f;
     gfx_shadow_fill_frame(f, v);

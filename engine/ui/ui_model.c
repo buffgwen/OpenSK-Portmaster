@@ -7,6 +7,7 @@
 #include "asset/pak.h"
 #include "asset/resource.h"
 #include "core/math.h"
+#include "core/ui_metrics.h"
 #include "fx/particles.h"
 #include "inventory/inventory.h"
 #include "ui/ui.h"
@@ -47,7 +48,7 @@ static struct {
 } M;
 
 static void camera(OskFrameView *v, f32 half_tan) {
-    const f32 n = 50, f = 2000, a = f / (n - f), b = n * f / (n - f), sy = 1.f / half_tan, sx = sy * (544.f / 960.f);
+    const f32 n = 50, f = 2000, a = f / (n - f), b = n * f / (n - f), sy = 1.f / half_tan, sx = sy * (osk_ui_screen_h() / osk_ui_screen_w());
     memset(v, 0, sizeof *v);
     /* at the origin looking along -y, z up: right is -x */
     const f32 view[16] = {-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1};

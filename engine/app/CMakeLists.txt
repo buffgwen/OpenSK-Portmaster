@@ -1,7 +1,15 @@
 # Integration executables (owner: lead).
 #   Vita: app.c + vita/*.c -> eboot/VPK (needs osk_gfx).   Host: app.c + host/*.c -> osk-sim (mock GPU).
 set(app_common ${CMAKE_CURRENT_SOURCE_DIR}/app.c ${CMAKE_CURRENT_SOURCE_DIR}/app_saves.c ${CMAKE_CURRENT_SOURCE_DIR}/app_magic.c ${CMAKE_CURRENT_SOURCE_DIR}/app_script.c ${CMAKE_CURRENT_SOURCE_DIR}/data_check.c ${CMAKE_CURRENT_SOURCE_DIR}/app_physics.c ${CMAKE_CURRENT_SOURCE_DIR}/app_chargen.c ${CMAKE_CURRENT_SOURCE_DIR}/app_skills.c ${CMAKE_CURRENT_SOURCE_DIR}/mover_shadows.c ${CMAKE_CURRENT_SOURCE_DIR}/arrows.c ${CMAKE_CURRENT_SOURCE_DIR}/fx_art.c ${CMAKE_CURRENT_SOURCE_DIR}/strike_sounds.c ${OSK_ROOT}/third_party/shadowforge/sf_core.c ${CMAKE_CURRENT_SOURCE_DIR}/people.c ${CMAKE_CURRENT_SOURCE_DIR}/route.c ${CMAKE_CURRENT_SOURCE_DIR}/quality.c ${CMAKE_CURRENT_SOURCE_DIR}/imod.c)
-if(VITA)
+if(OSK_PORTMASTER)
+  add_executable(osk ${app_common}
+    ${CMAKE_CURRENT_SOURCE_DIR}/portmaster/main_portmaster.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/portmaster/portmaster_config.c)
+  add_dependencies(osk osk_build_id)
+  target_link_libraries(osk PRIVATE osk_ui osk_swf osk_chargen osk_inventory osk_save osk_actor osk_anim osk_dialogue
+    osk_quest osk_script osk_magic osk_game osk_combat osk_hud osk_env osk_audio osk_grass osk_fx osk_world osk_asset
+    osk_gfx osk_shaders osk_platform osk_core m)
+elseif(VITA)
   file(GLOB app_vita CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/vita/*.c)
   if(app_vita AND EXISTS ${OSK_ROOT}/engine/gfx/gfx.h)
     add_executable(osk ${app_common} ${app_vita})

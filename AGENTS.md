@@ -1,1 +1,1 @@
-Read [CLAUDE.md](CLAUDE.md): the project's rules for coding agents are there, for every tool.
+Read [portmaster-ai-complete-reference.md](portmaster-ai-complete-reference.md): the PortMaster rules and porting reference for coding agents.

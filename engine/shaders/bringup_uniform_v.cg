@@ -15,7 +15,7 @@ void main(
     out float3 vUV       : TEXCOORD0,   /* xy = uv, z = fog */
     out half4  vColor    : COLOR0)
 {
-    float4 e = 0;
+    float4 e = float4(0.0, 0.0, 0.0, 0.0);
     for (int i = 0; i < 16; i++) e += uExtra[i];
     float4 p = mul(uMVP, float4(aPos + e.xyz, 1.0));
     float ndl = max(dot(aNormal, uSunDirObj.xyz), 0.0);

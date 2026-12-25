@@ -34,6 +34,7 @@ typedef struct OskAppConfig {
     f32 occlusion_lod_px;      /* T-O1: renderer per-mesh LOD threshold if not the default 1 px (0 = no LOD), < 0 = default */
     const struct OskQuality *quality; /* T-M3 quality profile (app/quality.h): world LOD/size culling, tree LOD, grass,
                                           point-light cap. NULL = m1. Set with osk_app_apply_quality (copied at init). */
+    f32 aspect;                        /* PortMaster: render/projection aspect (0 = 960/544) */
 } OskAppConfig;
 
 #define OSK_APP_SKY_CLOUDS 32 /* = OSK_ENV_MAX_CLOUDS */
