@@ -115,11 +115,17 @@ OpenSK-Vita ported to PortMaster:
 - SDL2 on Wayland should respect the compositor's output transform.
 - **Recommendation**: test on RG28XX.
 
-### 4.11 No Wayland testing done
-- Our port has only been tested with `SDL_VIDEODRIVER=x11`. It has NOT been tested
-  on Wayland. The `SDL_VIDEODRIVER=wayland` path needs verification.
-- **Recommendation**: test on nuubOS or a Wayland compositor (e.g., Weston) on a
-  Linux PC before deploying to nuubOS.
+### 4.11 Wayland testing (partial)
+- Our port has been tested with `SDL_VIDEODRIVER=wayland` on this Linux PC (KDE
+  kwin_wayland compositor). The ES 3.1 context was created successfully and the
+  renderer string was reported correctly ("NVIDIA GeForce GTX 1660 SUPER",
+  "OpenGL ES 3.2"). The Wayland + EGL code path works.
+- However, it has NOT been tested with Mesa Panfrost (nuubOS uses Panfrost, not
+  NVIDIA). The Mesa EGL library could not be loaded under kwin_wayland (which uses
+  NVIDIA EGL for its own compositor). On nuubOS, the compositor (labwc) uses
+  Panfrost (Mesa), so the Mesa EGL library should work there.
+- **Recommendation**: test on nuubOS or a Wayland compositor with Mesa (e.g.,
+  Weston + Mesa on a Linux PC) before deploying to nuubOS.
 
 ### 4.12 No native GLES on Wayland testing
 - Our port uses `SDL_WINDOW_OPENGL` with `SDL_GL_CONTEXT_PROFILE_ES`. On Wayland,
