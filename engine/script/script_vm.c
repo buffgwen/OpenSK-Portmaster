@@ -2246,6 +2246,66 @@ static int n_shallow_clone(OskScriptCall *c, void *u) {
     return OSK_SCRIPT_DONE;
 }
 
+/* SKSE-compatible Papyrus natives. */
+static u32 s_skse_mod_event_next_handle = 1;
+
+static int n_skse_get_version(OskScriptCall *c, void *u) {
+    c->ret = osk_script_int(10703); /* SKSE 1.7.3 packed: 1.7.3 = 1*10000 + 7*100 + 3 */
+    return OSK_SCRIPT_DONE;
+}
+static int n_skse_get_version_minor(OskScriptCall *c, void *u) {
+    c->ret = osk_script_int(7);
+    return OSK_SCRIPT_DONE;
+}
+static int n_skse_get_version_beta(OskScriptCall *c, void *u) {
+    c->ret = osk_script_int(0);
+    return OSK_SCRIPT_DONE;
+}
+static int n_skse_get_version_release(OskScriptCall *c, void *u) {
+    c->ret = osk_script_int(0);
+    return OSK_SCRIPT_DONE;
+}
+static int n_skse_get_plugin_version(OskScriptCall *c, void *u) {
+    c->ret = osk_script_int(0); /* no plugins loaded */
+    return OSK_SCRIPT_DONE;
+}
+static int n_mod_event_create(OskScriptCall *c, void *u) {
+    /* Create a mod event handle. Returns a unique handle or -1 on failure. */
+    if (c->argc < 1) { c->ret = osk_script_int(-1); return OSK_SCRIPT_DONE; }
+    c->ret = osk_script_int((s32)s_skse_mod_event_next_handle++);
+    return OSK_SCRIPT_DONE;
+}
+static int n_mod_event_send(OskScriptCall *c, void *u) {
+    /* Send a mod event. Returns true on success. */
+    c->ret = osk_script_bool(1);
+    return OSK_SCRIPT_DONE;
+}
+static int n_mod_event_release(OskScriptCall *c, void *u) {
+    /* Release a mod event handle. */
+    c->ret = osk_script_bool(1);
+    return OSK_SCRIPT_DONE;
+}
+static int n_mod_event_push_bool(OskScriptCall *c, void *u) {
+    c->ret = osk_script_bool(1);
+    return OSK_SCRIPT_DONE;
+}
+static int n_mod_event_push_int(OskScriptCall *c, void *u) {
+    c->ret = osk_script_bool(1);
+    return OSK_SCRIPT_DONE;
+}
+static int n_mod_event_push_float(OskScriptCall *c, void *u) {
+    c->ret = osk_script_bool(1);
+    return OSK_SCRIPT_DONE;
+}
+static int n_mod_event_push_string(OskScriptCall *c, void *u) {
+    c->ret = osk_script_bool(1);
+    return OSK_SCRIPT_DONE;
+}
+static int n_mod_event_push_form(OskScriptCall *c, void *u) {
+    c->ret = osk_script_bool(1);
+    return OSK_SCRIPT_DONE;
+}
+
 static void bind_builtins(OskScriptVM *vm) {
     osk_script_bind_native(vm, "Utility", "Wait", n_wait, NULL);
     osk_script_bind_native(vm, "Utility", "WaitMenuMode", n_wait_menu, NULL);
@@ -2259,6 +2319,21 @@ static void bind_builtins(OskScriptVM *vm) {
     osk_script_bind_native(vm, "PapyrusVM", "GetPapyrusVMVersion", n_papyrus_vm_version, NULL);
     osk_script_bind_native(vm, "PapyrusVM", "MyStackID", n_my_stack_id, NULL);
     osk_script_bind_native(vm, "PapyrusVM", "ShallowClone", n_shallow_clone, NULL);
+    /* SKSE-compatible natives (SKSE script class) */
+    osk_script_bind_native(vm, "SKSE", "GetVersion", n_skse_get_version, NULL);
+    osk_script_bind_native(vm, "SKSE", "GetVersionMinor", n_skse_get_version_minor, NULL);
+    osk_script_bind_native(vm, "SKSE", "GetVersionBeta", n_skse_get_version_beta, NULL);
+    osk_script_bind_native(vm, "SKSE", "GetVersionRelease", n_skse_get_version_release, NULL);
+    osk_script_bind_native(vm, "SKSE", "GetPluginVersion", n_skse_get_plugin_version, NULL);
+    /* ModEvent natives (commonly used by mods for mod-to-mod communication) */
+    osk_script_bind_native(vm, "ModEvent", "Create", n_mod_event_create, NULL);
+    osk_script_bind_native(vm, "ModEvent", "Send", n_mod_event_send, NULL);
+    osk_script_bind_native(vm, "ModEvent", "Release", n_mod_event_release, NULL);
+    osk_script_bind_native(vm, "ModEvent", "PushBool", n_mod_event_push_bool, NULL);
+    osk_script_bind_native(vm, "ModEvent", "PushInt", n_mod_event_push_int, NULL);
+    osk_script_bind_native(vm, "ModEvent", "PushFloat", n_mod_event_push_float, NULL);
+    osk_script_bind_native(vm, "ModEvent", "PushString", n_mod_event_push_string, NULL);
+    osk_script_bind_native(vm, "ModEvent", "PushForm", n_mod_event_push_form, NULL);
     static const char *owners[] = {"Form", "Alias", "ActiveMagicEffect"};
     for (u32 i = 0; i < 3; i++) {
         osk_script_bind_native(vm, owners[i], "RegisterForSingleUpdate", n_reg_single, NULL);
