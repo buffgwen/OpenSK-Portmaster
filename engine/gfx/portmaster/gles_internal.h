@@ -102,6 +102,7 @@ PmSurface *pm_surface_find_for_texture(const SceGxmTexture *t);
 void pm_surface_begin_scene(PmSurface *s, const SceGxmColorSurface *cs, const SceGxmDepthStencilSurface *ds,
                             int *origin_x, int *origin_y, int *surf_w, int *surf_h);
 void pm_surface_end_scene(PmSurface *s, const SceGxmColorSurface *cs, const SceGxmDepthStencilSurface *ds, int has_sync);
+void pm_surface_discard_depth(PmSurface *s);
 void pm_surface_readback_color(PmSurface *s, const SceGxmColorSurface *cs);
 void pm_surface_readback_depth(PmSurface *s, const SceGxmColorSurface *cs, const SceGxmDepthStencilSurface *ds);
 GLuint pm_surface_texture(PmSurface *s);

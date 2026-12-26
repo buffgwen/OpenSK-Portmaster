@@ -1281,6 +1281,7 @@ int sceGxmEndScene(SceGxmContext *context, const SceGxmNotification *vertexNotif
     if (c->surface) {
         if (c->has_sync) pm_surface_readback_color(c->surface, &c->cs);
         if (c->has_depth && c->ds.force_store) pm_surface_readback_depth(c->surface, &c->cs, &c->ds);
+        else if (c->has_depth) pm_surface_discard_depth(c->surface); /* TBR: don't write depth tiles out */
     }
     if (vertexNotification && vertexNotification->address) *vertexNotification->address = vertexNotification->value;
     if (fragmentNotification && fragmentNotification->address) *fragmentNotification->address = fragmentNotification->value;

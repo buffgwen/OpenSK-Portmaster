@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dlfcn.h>
 
 #include <osk/texture.h>
 #include "platform/portmaster.h"
@@ -29,7 +30,7 @@
 #endif
 
 /* ---- GL extension facts ------------------------------------------------------------------------ */
-static int s_ext_known, s_has_s3tc, s_has_rgtc, s_has_half_cb, s_has_float_cb, s_has_lod_bias, s_has_half_linear;
+static int s_ext_known, s_has_s3tc, s_has_rgtc, s_has_half_cb, s_has_float_cb, s_has_lod_bias, s_has_half_linear, s_has_discard;
 static void ext_check(void)
 {
     if (s_ext_known) return;
@@ -41,6 +42,7 @@ static void ext_check(void)
     s_has_half_cb = strstr(e, "GL_EXT_color_buffer_half_float") != NULL;
     s_has_float_cb = strstr(e, "GL_EXT_color_buffer_float") != NULL;
     s_has_lod_bias = strstr(e, "GL_EXT_texture_lod_bias") != NULL;
+    s_has_discard = strstr(e, "EXT_discard_framebuffer") != NULL;
     /* half-float linear filtering: OES extension on ES 3.0, core since ES 3.1 */
     s_has_half_linear = strstr(e, "OES_texture_half_float_linear") != NULL;
     {
@@ -49,8 +51,8 @@ static void ext_check(void)
         if (v && strstr(v, "OpenGL ES 3.2")) s_has_half_linear = 1;
     }
     if (getenv("OSK_PM_FORCE_CPU_BC")) s_has_s3tc = s_has_rgtc = 0; /* debug/workaround: always CPU-decode BC */
-    PM_LOGI("GL %s / %s: s3tc=%d rgtc=%d half_cb=%d float_cb=%d lod_bias=%d half_lin=%d", glGetString(GL_VERSION), glGetString(GL_RENDERER),
-            s_has_s3tc, s_has_rgtc, s_has_half_cb, s_has_float_cb, s_has_lod_bias, s_has_half_linear);
+    PM_LOGI("GL %s / %s: s3tc=%d rgtc=%d half_cb=%d float_cb=%d lod_bias=%d half_lin=%d discard=%d", glGetString(GL_VERSION), glGetString(GL_RENDERER),
+            s_has_s3tc, s_has_rgtc, s_has_half_cb, s_has_float_cb, s_has_lod_bias, s_has_half_linear, s_has_discard);
 }
 
 /* ---- format information ------------------------------------------------------------------------ */
@@ -463,12 +465,44 @@ static int upload_texture_impl(GLuint tex, GLenum target, const SceGxmTexture *t
             if (!lin) return 0;
             if (swizzled) {
                 const u8 *src = fbase + fmt_level_offset(&fi, t->width, t->height, l);
-                for (u32 y = 0; y < eh; y++)
-                    for (u32 x = 0; x < ew; x++) {
-                        u32 si = gfx_tl_swizzle_index(x, y, ew, eh);
-                        memcpy(lin + ((size_t)y * ew + x) * (u32)fi.elem_bytes, src + (size_t)si * (u32)fi.elem_bytes,
-                               (size_t)fi.elem_bytes);
-                    }
+                /* word-at-a-time unswizzle (a memcpy call per texel dominates load time on
+                 * the G31's small cores for big textures) */
+                if (fi.elem_bytes == 4) {
+                    const u32 *s4 = (const u32 *)src;
+                    u32 *d4 = (u32 *)lin;
+                    for (u32 y = 0; y < eh; y++)
+                        for (u32 x = 0; x < ew; x++) d4[(size_t)y * ew + x] = s4[gfx_tl_swizzle_index(x, y, ew, eh)];
+                } else if (fi.elem_bytes == 2) {
+                    const u16 *s2 = (const u16 *)src;
+                    u16 *d2 = (u16 *)lin;
+                    for (u32 y = 0; y < eh; y++)
+                        for (u32 x = 0; x < ew; x++) d2[(size_t)y * ew + x] = s2[gfx_tl_swizzle_index(x, y, ew, eh)];
+                } else if (fi.elem_bytes == 1) {
+                    for (u32 y = 0; y < eh; y++)
+                        for (u32 x = 0; x < ew; x++) lin[(size_t)y * ew + x] = src[gfx_tl_swizzle_index(x, y, ew, eh)];
+                } else if (fi.elem_bytes == 8) {
+                    const u64 *s8 = (const u64 *)src;
+                    u64 *d8 = (u64 *)lin;
+                    for (u32 y = 0; y < eh; y++)
+                        for (u32 x = 0; x < ew; x++) d8[(size_t)y * ew + x] = s8[gfx_tl_swizzle_index(x, y, ew, eh)];
+                } else if (fi.elem_bytes == 16) {
+                    const u64 *s8 = (const u64 *)src;
+                    u64 *d8 = (u64 *)lin;
+                    for (u32 y = 0; y < eh; y++)
+                        for (u32 x = 0; x < ew; x++) {
+                            u32 si = gfx_tl_swizzle_index(x, y, ew, eh) * 2u;
+                            u64 *dp = d8 + ((size_t)y * ew + x) * 2u;
+                            dp[0] = s8[si];
+                            dp[1] = s8[si + 1];
+                        }
+                } else {
+                    for (u32 y = 0; y < eh; y++)
+                        for (u32 x = 0; x < ew; x++) {
+                            u32 si = gfx_tl_swizzle_index(x, y, ew, eh);
+                            memcpy(lin + ((size_t)y * ew + x) * (u32)fi.elem_bytes, src + (size_t)si * (u32)fi.elem_bytes,
+                                   (size_t)fi.elem_bytes);
+                        }
+                }
             } else if (l == 0) {
                 const u8 *src = fbase;
                 u32 rowelems = (lw + 7u) & ~7u;
@@ -1036,9 +1070,28 @@ void pm_surface_readback_depth(PmSurface *s, const SceGxmColorSurface *cs, const
     free(tmp);
 }
 
-void pm_surface_end_scene(PmSurface *s, const SceGxmColorSurface *cs, const SceGxmDepthStencilSurface *ds, int has_sync)
+/* Tell the driver this surface's depth will not be preserved (tile-based GPUs then avoid
+ * writing depth tiles back to DRAM at the pass boundary). Only called after any force_store
+ * readback, for surfaces whose depth the engine clears again next use. */
+typedef void (*PmDiscardFn)(GLenum target, GLsizei numAttachments, const GLenum *attachments);
+static PmDiscardFn s_discard_fn;
+static int s_discard_tried;
+
+void pm_surface_discard_depth(PmSurface *s)
 {
-    (void)s; (void)cs; (void)ds; (void)has_sync;
+    if (!s || !s->fbo) return;
+    ext_check();
+    if (!s_has_discard) return;
+    if (!s_discard_tried) {
+        s_discard_tried = 1;
+        s_discard_fn = (PmDiscardFn)(void *)dlsym(RTLD_DEFAULT, "glDiscardFramebufferEXT");
+    }
+    if (!s_discard_fn) return;
+    glBindFramebuffer(GL_FRAMEBUFFER, s->fbo);
+    const GLenum att = GL_DEPTH_STENCIL_ATTACHMENT;
+    s_discard_fn(GL_FRAMEBUFFER, 1, &att);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    pm_gl_invalidate();
 }
 
 /* ---- public texture resolve -------------------------------------------------------------------- */
@@ -1406,6 +1459,20 @@ void pm_present_surface(const void *address, int w, int h, int pitch_pixels, int
             if (vh > dh) vh = dh;
             vy = (dh - vh) / 2;
         }
+    }
+    if (surf && vx == 0 && vy == 0 && vw == dw && vh == dh) {
+        /* full-window present: a driver blit (hardware scaler/AFBC-friendly) beats a textured
+         * quad; the inverted source rect reproduces the shader path's vertical flip */
+        glDisable(GL_SCISSOR_TEST);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, surf->fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glBlitFramebuffer(0, h, w, 0, 0, 0, dw, dh, GL_COLOR_BUFFER_BIT, (w == dw && h == dh) ? GL_NEAREST : GL_LINEAR);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        osk_pm_video_swap();
+        pm_gl_invalidate();
+        return;
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, dw, dh);

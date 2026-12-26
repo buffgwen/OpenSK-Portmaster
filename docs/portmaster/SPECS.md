@@ -369,6 +369,14 @@ Implications and adjustments:
     (backdrop/debug), never per frame.
   - Done: present clears only the letterbox bands (scissored) instead of the whole scanout
     surface, and nothing when the picture fills the window.
+  - Done: depth attachments are discarded at EndScene (`EXT_discard_framebuffer`, when exposed)
+    for surfaces whose depth is not force-stored, so tile-based drivers skip writing depth tiles
+    back to DRAM at pass boundaries. Color is never discarded (surfaces are sampled later).
+  - Done: when the picture fills the whole drawable, present uses a flipped
+    `glBlitFramebuffer` (hardware scaler / AFBC-friendly) instead of a textured quad; verified
+    byte-identical to the shader path on desktop GLES. Letterboxed presents keep the quad.
+  - Done: texture unswizzle copies word-at-a-time by element size instead of a `memcpy` call
+    per texel (load-time CPU on the G31's small cores is shared with the IO thread).
   - `sceGxmFinish` maps to `glFinish` but the engine only calls it at shutdown and on shadow
     quality changes, never per frame: keep it that way.
 - AFBC/ASTC: the G31 driver handles AFBC opportunistically for framebuffers; intermediate
