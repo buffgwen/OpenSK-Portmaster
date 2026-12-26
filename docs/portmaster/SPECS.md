@@ -52,6 +52,12 @@ Status values: `done`, `in progress`, `pending`, `blocked`.
   instanced GXM draws map to `glDrawElementsInstanced`.
 - Presentation: draw display surface with aspect-preserving letterbox/pillarbox or stretch based
   on the display aspect mode.
+- Verified on desktop GLES (NVIDIA ES 3.2): all 899 generated GLSL programs compile and all 2030
+  prewarmed program pairs link; swizzled texture upload/sampling, F16 render targets through the
+  shadow path, and the swizzled tile origin mapping (a 16x16 tile at Morton ordinal 9 of a 64x64
+  F16 texture lands at texel (32,16) with region clip honored) are covered by synthetic shim tests.
+  The tile origin is now derived with `gfx_tl_swizzle_index` directly, so any tile grid works, not
+  only the 4x4 shadow grid.
 
 ## S-003 — Resolution, aspect and adjustable render resolution
 

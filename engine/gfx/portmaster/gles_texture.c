@@ -902,23 +902,22 @@ void pm_surface_begin_scene(PmSurface *s, const SceGxmColorSurface *cs, const Sc
     (void)ds;
     int ox = 0, oy = 0, sw = cs->width, sh = cs->height;
     if (cs->type == SCE_GXM_COLOR_SURFACE_SWIZZLED && s && (const u8 *)cs->data != s->base) {
+        /* a tile surface inside a known full swizzled texture: its first element sits at the
+         * Morton index of the tile origin (gfx_tl_swizzle_index), 4 bytes per color element */
         size_t off = (size_t)((const u8 *)cs->data - s->base);
-        size_t tile_bytes = (size_t)cs->width * cs->height * 4u;
-        u32 grid = s->tex_w / (cs->width ? cs->width : 1);
+        u32 grid_x = cs->width ? s->tex_w / cs->width : 0;
+        u32 grid_y = cs->height ? s->tex_h / cs->height : 0;
         int found = 0;
-        if (grid > 0 && grid <= 16 && tile_bytes) {
-            u32 ord = (u32)(off / tile_bytes);
-            if ((size_t)ord * tile_bytes == off) {
-                for (u32 ty = 0; ty < grid && !found; ty++)
-                    for (u32 tx = 0; tx < grid && !found; tx++) {
-                        u32 mort = (ty & 1u) | ((tx & 1u) << 1) | ((ty & 2u) << 1) | ((tx & 2u) << 2);
-                        if (mort == ord) {
-                            ox = (int)(tx * cs->width);
-                            oy = (int)(ty * cs->height);
-                            found = 1;
-                        }
+        if (grid_x > 0 && grid_x <= 64 && grid_y > 0 && grid_y <= 64) {
+            for (u32 ty = 0; ty < grid_y && !found; ty++)
+                for (u32 tx = 0; tx < grid_x && !found; tx++) {
+                    size_t want = (size_t)gfx_tl_swizzle_index(tx * cs->width, ty * cs->height, s->tex_w, s->tex_h) * 4u;
+                    if (want == off) {
+                        ox = (int)(tx * cs->width);
+                        oy = (int)(ty * cs->height);
+                        found = 1;
                     }
-            }
+                }
         }
         sw = cs->width;
         sh = cs->height;
