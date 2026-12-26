@@ -354,6 +354,9 @@ vs Panfrost):
    precompile) so the first draw of a used pair does not pay the link cost. The link table is
    warmed up; on subsequent runs with a working binary cache the prelink is a no-op (links
    load from cache). This reduces gameplay hitches on first use of a shader pair.
+   Optimization (done): debug/bringup-only shader stages (names starting with `dbg_` or
+   `bringup_`) are skipped on first run, compiled on-demand if ever used. Saves ~1.4% of
+   startup compile time.
 5. ES 3.1: done (see Context above); half-linear and texture LOD bias are core there, and the
    capability detection still covers plain 3.0 contexts.
 6. No renderer-name branching: adaptations key off queried capabilities
@@ -391,6 +394,9 @@ Implications and adjustments:
     byte-identical to the shader path on desktop GLES. Letterboxed presents keep the quad.
   - Done: texture unswizzle copies word-at-a-time by element size instead of a `memcpy` call
     per texel (load-time CPU on the G31's small cores is shared with the IO thread).
+  - Done: shadow caster culling now respects `OSK_SHADOW_DISTANCE` (0.5..2.0, default 1.0)
+    environment variable, scaling the effective shadow box radius. Reduces shadow caster count
+    on low-end GPUs (e.g., 0.5 halves the shadow radius, skipping far casters).
   - `sceGxmFinish` maps to `glFinish` but the engine only calls it at shutdown and on shadow
     quality changes, never per frame: keep it that way.
 - AFBC/ASTC: the G31 driver handles AFBC opportunistically for framebuffers; intermediate

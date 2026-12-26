@@ -631,7 +631,21 @@ static int caster_in_box(const ShBox *B, const OskDrawItem *it, const GfxMeshObj
     const f32 d[3] = {W[0] * m->sphere[0] + W[1] * m->sphere[1] + W[2] * m->sphere[2] + W[3] - B->center[0],
                       W[4] * m->sphere[0] + W[5] * m->sphere[1] + W[6] * m->sphere[2] + W[7] - B->center[1],
                       W[8] * m->sphere[0] + W[9] * m->sphere[1] + W[10] * m->sphere[2] + W[11] - B->center[2]};
-    if (fabsf(dot3(B->r, d)) > B->radius + r || fabsf(dot3(B->u, d)) > B->radius + r) return 0;
+#ifdef OSK_PORTMASTER
+    /* PortMaster: shadow distance multiplier for object culling on low-end GPUs.
+     * OSK_SHADOW_DISTANCE (0.5..2.0, default 1.0) scales the effective shadow radius. */
+    static f32 s_shadow_dist = -1.0f;
+    if (s_shadow_dist < 0.0f) {
+        const char *e = getenv("OSK_SHADOW_DISTANCE");
+        s_shadow_dist = e ? (f32)atof(e) : 1.0f;
+        if (s_shadow_dist < 0.5f) s_shadow_dist = 0.5f;
+        if (s_shadow_dist > 2.0f) s_shadow_dist = 2.0f;
+    }
+    const f32 eff_radius = B->radius * s_shadow_dist;
+#else
+    const f32 eff_radius = B->radius;
+#endif
+    if (fabsf(dot3(B->r, d)) > eff_radius + r || fabsf(dot3(B->u, d)) > eff_radius + r) return 0;
     const f32 lz = -dot3(B->l, d);
     if (lz > SH_Z_MAX + r || lz < SH_Z_MIN - 4500.0f) return 0;
     *radius = r;

@@ -647,6 +647,9 @@ void pm_precompile_stages(void (*progress)(int done, int total, void *user), voi
             const int wanted = pm_registry_wants_stage(blobs[i].name);
             if ((pass == 0) != (wanted != 0)) continue;
             if (has_registry && !wanted) continue;
+            /* skip debug/bringup-only stages on first run (compiled on-demand if ever used) */
+            if (!has_registry && (strncmp(blobs[i].name, "dbg_", 4) == 0 ||
+                                  strncmp(blobs[i].name, "bringup_", 8) == 0)) continue;
             if (!pm_shader_stage(p, 0)) failed++;
             if (progress) progress(++done, total, user);
         }
