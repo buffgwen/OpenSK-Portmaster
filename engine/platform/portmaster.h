@@ -32,6 +32,7 @@ void osk_pm_wait_frame(u32 vblanks);
 /* Precompile all shader stages (lax) with an optional progress callback; called at startup,
  * after osk_pm_video_init and before app init, so gameplay never stalls on a first-use compile. */
 void osk_pm_precompile_shaders(void (*progress)(int done, int total, void *user), void *user);
+void osk_pm_prelink_pairs(void (*progress)(int done, int total, void *user), void *user);
 /* True when a shader program-binary cache for this GPU/driver is on disk (see above). */
 int osk_pm_shader_cache_present(void);
 

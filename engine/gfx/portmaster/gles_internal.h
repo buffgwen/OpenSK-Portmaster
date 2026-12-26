@@ -62,6 +62,7 @@ PmLinkedProgram *pm_link_program(const SceGxmProgram *vs, const SceGxmProgram *f
 GLuint pm_shader_stage(const SceGxmProgram *p, int strict);
 /* Compile every lax stage up front (startup), reporting progress(done,total) per stage. */
 void pm_precompile_stages(void (*progress)(int done, int total, void *user), void *user);
+void pm_prelink_pairs(void (*progress)(int done, int total, void *user), void *user);
 /* Compile up to `budget` queued stages (called once per frame from pm_begin_frame). */
 void pm_compile_pump(int budget);
 /* True when a program-binary cache for this exact GPU/driver exists (conf/shadercache). */

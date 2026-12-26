@@ -1743,6 +1743,10 @@ int main(void) {
             osk_pm_precompile_shaders(shader_progress, NULL);
             OSK_LOGI("shaders: precompiled in %.1f s", (double)(osk_time_us() - t0) / 1e6);
         }
+        /* prelink registered pairs to avoid gameplay hitches on first draw */
+        const u64 t1 = osk_time_us();
+        osk_pm_prelink_pairs(NULL, NULL);
+        OSK_LOGI("shaders: prelinked in %.1f s", (double)(osk_time_us() - t1) / 1e6);
     }
     static OskQuality Q;
     s_pm_q = &Q;

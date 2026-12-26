@@ -656,9 +656,39 @@ void pm_precompile_stages(void (*progress)(int done, int total, void *user), voi
             done, total, has_registry ? "registered only" : "all", failed);
 }
 
+void pm_prelink_pairs(void (*progress)(int done, int total, void *user), void *user)
+{
+    pm_registry_load();
+    /* count registered pairs */
+    int total = 0;
+    for (int i = 0; i < s_nreg; i++) {
+        if (!strncmp(s_reg[i], "pair ", 5)) total++;
+    }
+    if (!total) return;
+    int done = 0;
+    for (int i = 0; i < s_nreg; i++) {
+        const char *line = s_reg[i];
+        if (strncmp(line, "pair ", 5)) continue;
+        char vsn[128], fsn[128], mode[16];
+        if (sscanf(line, "pair %127[^+]+%127s %15s", vsn, fsn, mode) != 3) continue;
+        const SceGxmProgram *vs = (const SceGxmProgram *)osk_shader_blob(vsn, NULL);
+        const SceGxmProgram *fs = (const SceGxmProgram *)osk_shader_blob(fsn, NULL);
+        if (!vs || !fs) continue;
+        PmLinkedProgram *l = pm_link_program(vs, fs);
+        if (l && !l->failed) {
+            if (progress) progress(++done, total, user);
+        }
+    }
+}
+
 void osk_pm_precompile_shaders(void (*progress)(int done, int total, void *user), void *user)
 {
     pm_precompile_stages(progress, user);
+}
+
+void osk_pm_prelink_pairs(void (*progress)(int done, int total, void *user), void *user)
+{
+    pm_prelink_pairs(progress, user);
 }
 
 #define PM_LINK_HASH 16384u
