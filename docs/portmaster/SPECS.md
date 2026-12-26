@@ -269,14 +269,17 @@ Review of the current pipeline (Skyrim is a 7th-generation title, so all of it i
 - Context: SDL now requests OpenGL ES 3.1 first and falls back to 3.0 if creation fails
   (`OSK_PM_FORCE_ES30=1` pins 3.0). On desktop NVIDIA the driver hands back a 3.2 context either
   way; mobile EGL drivers honor the requested version more closely.
-- Lax/strict compilation (implemented): by default every pair is first compiled and linked lax
-  (fragment stage at mediump float, varyings mediump in both stages, vertex compute stays highp;
-  the transform is applied to the generated source at compile time). If either stage fails to
-  compile or the pair fails to link, that specific pair is recompiled and relinked strict (the
-  generated all-highp source unchanged) and cached per mode; `OSK_PM_SHADER_STRICT=1` forces
-  strict everywhere for A/B testing. Verified on desktop GLES: all 899 stages compile in both
-  modes and the engine's program pairs link in both modes (the only same-stem sweep failures are
-  pairs the engine never uses, e.g. `post_v`+`post_f` instead of `post_v`+`post_mix_f`).
+- Lax/strict compilation (implemented): the generator emits two variants per program. Lax is
+  faithful to the Cg precision intent (what the author wrote as `float` stays highp in
+  declarations, `half`/`fixed` runs mediump; fragment default precision is mediump and the UBO
+  blocks stay highp), strict is the original all-highp source. Precision qualifiers are emitted
+  only on declarations, never on casts/constructors (GLSL ES forbids them there and NVIDIA
+  rejects them). By default every pair is compiled and linked lax; if either stage fails to
+  compile or the pair fails to link, that specific pair falls back to strict and is cached per
+  mode; `OSK_PM_SHADER_STRICT=1` forces strict everywhere for A/B testing. Verified on desktop
+  GLES: all 899 stages compile in both modes and the engine's program pairs link in both modes
+  (the only same-stem sweep failures are pairs the engine never uses, e.g. `post_v`+`post_f`
+  instead of `post_v`+`post_mix_f`); with lax-first, zero pairs needed the strict fallback.
 
 What already adapts per GPU:
 
@@ -295,9 +298,13 @@ vs Panfrost):
    where it is core) and half-float descriptors fall back to NEAREST samplers without it.
 2. Fragment precision/performance: `highp` everywhere is correct but expensive on Mali-class
    fragment shaders; `mediump` is roughly half-rate there but can shimmer on large UVs/world
-   varyings. Adaptation (done, pending device A/B): the lax mode above is the default base;
-   strict is the per-pair fallback. Whether mediump varyings shimmer on either device decides
-   if lax stays default there (`OSK_PM_SHADER_STRICT=1` pins strict).
+   varyings. Adaptation (done, pending device A/B): the faithful lax variant above is the
+   default base for the large majority of shaders, and strict remains the per-pair fallback for
+   failures plus the `OSK_PM_SHADER_STRICT=1` pin. The Cg authors already marked the
+   precision-critical varyings `float` (shadow UVs "pure float2 for hardware-iterated tex2D",
+   water eye vectors that underflowed as halves), and those stay highp in lax, so the strict
+   path should only be needed where a driver rejects lax or a device shows mediump artifacts
+   that faithful typing did not already avoid.
 3. Shader compile/link failures are driver-specific (loop unrolling of dynamic light loops,
    uniform-vector limits for default uniforms, texture fetches in vertex shaders, implicit
    derivatives in divergent branches). Adaptation (done in part): a failing pair now retries

@@ -21,7 +21,7 @@ import sys
 
 TOKEN = re.compile(r"[A-Za-z_]\w*|0[xX][0-9a-fA-F]+[uUlL]*|(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?[fFhH]?|<<=|>>=|<<|>>|<=|>=|==|!=|&&|\|\||\+\+|--|\+=|-=|\*=|/=|%=|&=|\|=|\^=|\S")
 
-TYPE_MAP = {
+TYPE_MAP_STRICT = {
     "float": "float", "half": "float", "fixed": "float",
     "float2": "vec2", "half2": "vec2", "fixed2": "vec2",
     "float3": "vec3", "half3": "vec3", "fixed3": "vec3",
@@ -31,6 +31,20 @@ TYPE_MAP = {
     "sampler2D": "sampler2D", "samplerCUBE": "samplerCube",
     "float4x4": "mat4",
 }
+# Lax variant: faithful to the Cg types. What the shader author wrote as float stays highp
+# (world positions, hardware-interpolated UVs, shadow UVs); what they wrote as half/fixed runs
+# at mediump, which is both what the Vita did and the fast path on Mali/Adreno fragment units.
+TYPE_MAP_LAX = {
+    "float": "highp float", "half": "mediump float", "fixed": "mediump float",
+    "float2": "highp vec2", "half2": "mediump vec2", "fixed2": "mediump vec2",
+    "float3": "highp vec3", "half3": "mediump vec3", "fixed3": "mediump vec3",
+    "float4": "highp vec4", "half4": "mediump vec4", "fixed4": "mediump vec4",
+    "int2": "ivec2", "int3": "ivec3", "int4": "ivec4",
+    "bool2": "bvec2", "bool3": "bvec3", "bool4": "bvec4",
+    "sampler2D": "sampler2D", "samplerCUBE": "samplerCube",
+    "float4x4": "mat4",
+}
+TYPE_MAP = TYPE_MAP_STRICT
 CAST_TYPES = {"float", "int", "bool", "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "bvec2", "bvec3", "bvec4"}
 UNARY = {"+", "-", "!", "~", "++", "--"}
 
@@ -264,7 +278,10 @@ def xform(tokens, main_ctx=None):
             i = end + 1
             continue
         if t == "(" and i + 2 < n and tokens[i + 2] == ")":
-            cty = TYPE_MAP.get(tokens[i + 1], tokens[i + 1])
+            # casts/constructors cannot carry a precision qualifier in GLSL ES (several drivers
+            # reject it), so they always emit the plain type; the destination declaration's
+            # precision applies instead
+            cty = TYPE_MAP_STRICT.get(tokens[i + 1], tokens[i + 1])
             if cty in CAST_TYPES:
                 end = scan_operand(tokens, i + 3)
                 operand = xform(tokens[i + 3:end], main_ctx)
@@ -280,7 +297,12 @@ def xform(tokens, main_ctx=None):
             i += 1
             continue
         if t in TYPE_MAP:
-            out.append(TYPE_MAP[t])
+            # constructor calls (type followed by '(') take the plain type, declarations the
+            # (possibly qualified) mapped type
+            if i + 1 < n and tokens[i + 1] == "(":
+                out.append(TYPE_MAP_STRICT[t])
+            else:
+                out.append(TYPE_MAP[t])
             i += 1
             continue
         if t in ("samplerCUBE",):
@@ -303,7 +325,9 @@ def xform(tokens, main_ctx=None):
     return out
 
 
-def translate(path, cc, defines, stage):
+def translate(path, cc, defines, stage, lax=False):
+    global TYPE_MAP
+    TYPE_MAP = TYPE_MAP_LAX if lax else TYPE_MAP_STRICT
     text = subprocess.run(cc + ["-E", "-P", "-x", "c", "-w", "-I", os.path.dirname(path)] + defines + [path],
                           check=True, capture_output=True, text=True).stdout
     globals_, functions = parse_source(text)
@@ -328,7 +352,7 @@ def translate(path, cc, defines, stage):
             dims = "".join("[%s]" % d for d in p.dims)
             buf = re.match(r"BUFFER\[(\d+)\]", p.semantic or "")
             if ty == "float4x4":
-                pre.append("uniform vec4 %s[4];" % nm)
+                pre.append("uniform %s %s[4];" % (canonical_type("float4"), nm))
             elif buf:
                 n = int(buf.group(1))
                 arr = p.dims[0] if p.dims else "1"
@@ -390,7 +414,7 @@ def translate(path, cc, defines, stage):
             extra_globals.append("uniform %s %s%s;%s" % (canonical_type(ty), p.name, dims, unit))
         elif is_uniform:
             if ty == "float4x4":
-                extra_globals.append("uniform vec4 %s[4];" % p.name)
+                extra_globals.append("uniform %s %s[4];" % (canonical_type("float4"), p.name))
             else:
                 extra_globals.append("uniform %s %s%s;" % (canonical_type(ty), p.name, dims))
         elif stage == "v":
@@ -433,12 +457,15 @@ def translate(path, cc, defines, stage):
     post.append("void main()\n{\n%s\n}" % " ".join(body))
 
     header = ["#version 300 es"]
-    if stage == "f":
-        header += ["precision highp float;", "precision highp int;"]
+    if stage == "f" and lax:
+        header += ["precision mediump float;", "precision highp int;"]
     else:
         header += ["precision highp float;", "precision highp int;"]
     for bname, nm, arr in blocks:
-        header.append("layout(std140) uniform %s { vec4 %s[%s]; };" % (bname, nm, arr))
+        # lax fragment defaults to mediump, but the frame/material blocks carry world-space
+        # values (camera position etc.): keep their members highp in both variants
+        member_ty = "highp vec4" if lax else "vec4"
+        header.append("layout(std140) uniform %s { %s %s[%s]; };" % (bname, member_ty, nm, arr))
     header += extra_globals
     # keep pre (global const declarations / blocks were filtered)
     glsl = "\n".join(header + pre + post) + "\n"
@@ -468,11 +495,13 @@ def main():
     fs = sorted(glob.glob(os.path.join(cgdir, "*_f.cg")))
     programs = {}
     sources = {}
+    sources_lax = {}
     errors = []
     for path in vs:
         name = os.path.splitext(os.path.basename(path))[0]
         try:
             sources[name] = translate(path, [args.cc], defines, "v")
+            sources_lax[name] = translate(path, [args.cc], defines, "v", lax=True)
             programs[name] = pt.from_cg(path, [args.cc], defines)
         except Exception as e:
             errors.append((name, str(e)))
@@ -481,6 +510,7 @@ def main():
         name = os.path.splitext(os.path.basename(path))[0]
         try:
             sources[name] = translate(path, [args.cc], defines, "f")
+            sources_lax[name] = translate(path, [args.cc], defines, "f", lax=True)
             programs[name] = pt.from_cg(path, [args.cc], defines)
         except Exception as e:
             errors.append((name, str(e)))
@@ -492,9 +522,11 @@ def main():
             if base_inc and not re.search(r"_(add|sum|mlp)_f$", name):
                 oname = re.sub(r"_f$", "_over_f", name)
                 glsl = translate(path, [args.cc], defines + ["-DOSK_OVER=1"], "f")
+                glsl_lax = translate(path, [args.cc], defines + ["-DOSK_OVER=1"], "f", lax=True)
                 pr = pt.from_cg(path, [args.cc], defines + ["-DOSK_OVER=1"])
                 pr.name = oname
                 sources[oname] = glsl
+                sources_lax[oname] = glsl_lax
                 programs[oname] = pr
                 over_fs.append(oname)
         except Exception as e:
@@ -530,7 +562,11 @@ def main():
         for name in sorted(sources):
             f.write('{"%s",\n"%s"},\n' % (c_escape(name), c_escape(sources[name])))
         f.write("{0, 0}};\n")
-    print("gen_gles: %d programs (%d over_f twins), %d GLSL sources" % (len(programs), len(over_fs), len(sources)))
+        f.write("const OskPmGlsl osk_pm_glsl_sources_lax[] = {\n")
+        for name in sorted(sources_lax):
+            f.write('{"%s",\n"%s"},\n' % (c_escape(name), c_escape(sources_lax[name])))
+        f.write("{0, 0}};\n")
+    print("gen_gles: %d programs (%d over_f twins), %d GLSL sources (+%d lax)" % (len(programs), len(over_fs), len(sources), len(sources_lax)))
 
 
 if __name__ == "__main__":

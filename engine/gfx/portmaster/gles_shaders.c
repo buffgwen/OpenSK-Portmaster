@@ -14,6 +14,7 @@ typedef struct OskPmGlsl {
     const char *src;
 } OskPmGlsl;
 extern const OskPmGlsl osk_pm_glsl_sources[];
+extern const OskPmGlsl osk_pm_glsl_sources_lax[];
 
 #define PM_MAX_PROGRAMS 1200
 static SceGxmProgram s_prog[PM_MAX_PROGRAMS];
@@ -157,6 +158,26 @@ const char *pm_program_glsl(const char *name)
     return NULL;
 }
 
+const char *pm_program_glsl_lax(const char *name)
+{
+    static u32 s_nlax;
+    if (!s_nlax) {
+        while (osk_pm_glsl_sources_lax[s_nlax].name) s_nlax++;
+    }
+    if (!name) return NULL;
+    u32 lo = 0, hi = s_nlax;
+    while (lo < hi) {
+        u32 mid = (lo + hi) >> 1;
+        int c = strcmp(osk_pm_glsl_sources_lax[mid].name, name);
+        if (c == 0) return osk_pm_glsl_sources_lax[mid].src;
+        if (c < 0) lo = mid + 1;
+        else hi = mid;
+    }
+    for (u32 i = 0; i < s_nlax; i++)
+        if (!strcmp(osk_pm_glsl_sources_lax[i].name, name)) return osk_pm_glsl_sources_lax[i].src;
+    return NULL;
+}
+
 const void *osk_shader_blob(const char *name, u32 *size)
 {
     SceGxmProgram *p = find_program(name);
@@ -262,55 +283,10 @@ int sceGxmSetUniformDataF(void *buffer, const SceGxmProgramParameter *q, unsigne
 
 /* ---- GL shader compilation / linking ----------------------------------------------------------- */
 
-/* Lax compilation (S-012): the fast path most GPUs want. The vertex stage keeps highp compute
- * (world positions) but its varyings go out mediump; the fragment stage defaults to mediump
- * float. Both stages must agree on varying precision to link, hence the pair is always compiled
- * in one mode. Strict mode is the generated source unchanged (all highp). Returns a malloc'd
- * copy for the lax variant, NULL for strict (use the baked source as-is). */
-static char *pm_lax_source(const char *src, int fragment)
-{
-    const size_t len = strlen(src);
-    size_t extra = fragment && strstr(src, "precision highp float;") ? 2u : 0u;
-    for (const char *p = src; *p;) {
-        const char *eol = strchr(p, '\n');
-        size_t ll = eol ? (size_t)(eol - p) : strlen(p);
-        if ((ll > 4 && !strncmp(p, "out ", 4) && memmem(p, ll, " osk_v_", 7)) ||
-            (ll > 3 && !strncmp(p, "in ", 3) && memmem(p, ll, " osk_v_", 7)))
-            extra += 8u; /* "mediump " */
-        p = eol ? eol + 1 : p + ll;
-    }
-    char *out = (char *)malloc(len + extra + 1);
-    if (!out) return NULL;
-    char *d = out;
-    for (const char *p = src; *p;) {
-        const char *eol = strchr(p, '\n');
-        size_t ll = eol ? (size_t)(eol - p) : strlen(p);
-        if (fragment && ll >= 22 && !strncmp(p, "precision highp float;", 22)) {
-            memcpy(d, "precision mediump float;", 24);
-            d += 24;
-            memcpy(d, p + 22, ll - 22);
-            d += ll - 22;
-        } else if (ll > 4 && !strncmp(p, "out ", 4) && memmem(p, ll, " osk_v_", 7)) {
-            memcpy(d, "out mediump ", 12);
-            d += 12;
-            memcpy(d, p + 4, ll - 4);
-            d += ll - 4;
-        } else if (ll > 3 && !strncmp(p, "in ", 3) && memmem(p, ll, " osk_v_", 7)) {
-            memcpy(d, "in mediump ", 11);
-            d += 11;
-            memcpy(d, p + 3, ll - 3);
-            d += ll - 3;
-        } else {
-            memcpy(d, p, ll);
-            d += ll;
-        }
-        if (eol) *d++ = '\n';
-        p = eol ? eol + 1 : p + ll;
-    }
-    *d = 0;
-    return out;
-}
-
+/* Lax compilation (S-012): the generated lax variant keeps the Cg author's precision intent
+ * (float-typed varyings/locals stay highp; half/fixed run mediump), strict is the generated
+ * all-highp source. A pair is always compiled in one mode because varying precisions must
+ * match at link time; on any lax failure the pair falls back to strict (see pm_link_program). */
 static int pm_shader_strict_only(void)
 {
     static int v = -1;
@@ -323,33 +299,22 @@ GLuint pm_shader_stage(const SceGxmProgram *p, int strict)
     const int mode = strict ? 1 : 0;
     if (!p || p->compile_failed[mode]) return 0;
     if (p->gl_shader[mode]) return p->gl_shader[mode];
-    const char *src = pm_program_glsl(p->name);
+    const char *src = strict ? pm_program_glsl(p->name) : pm_program_glsl_lax(p->name);
     if (!src) {
-        PM_LOGE("no GLSL source for program '%s'", p->name);
+        PM_LOGE("no %s GLSL source for program '%s'", strict ? "strict" : "lax", p->name);
         ((SceGxmProgram *)p)->compile_failed[mode] = 1;
         return 0;
-    }
-    char *lax = NULL;
-    if (!strict) {
-        lax = pm_lax_source(src, p->fragment);
-        if (!lax) {
-            ((SceGxmProgram *)p)->compile_failed[mode] = 1;
-            return 0;
-        }
-        src = lax;
     }
     GLuint sh = glCreateShader(p->fragment ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER);
     if (!sh) {
         PM_LOGE("glCreateShader failed for '%s'", p->name);
         ((SceGxmProgram *)p)->compile_failed[mode] = 1;
-        free(lax);
         return 0;
     }
     glShaderSource(sh, 1, &src, NULL);
     glCompileShader(sh);
     GLint ok = 0;
     glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
-    free(lax); /* glShaderSource copies the string */
     if (!ok) {
         char log[1024];
         GLsizei n = 0;
