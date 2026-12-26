@@ -1509,7 +1509,8 @@ static int backdrop_soft(void) {
 /* Skyrim's own interface movies (engine/ui/ui_swf.h) */
 static int swf_image_up(const SwfImage *im) {
     osk_gfx_rt_sync(); /* a conversation starts over the running game */
-    return im->fmt == 2 ? osk_gfx_ui_image_bc3(im->px, im->w, im->h) : osk_gfx_ui_image(im->px, im->w, im->h, im->fmt == 1, 1);
+    return im->fmt == 3 ? osk_gfx_ui_image_bc4(im->px, im->w, im->h)
+                        : im->fmt == 2 ? osk_gfx_ui_image_bc3(im->px, im->w, im->h) : osk_gfx_ui_image(im->px, im->w, im->h, im->fmt == 1, 1);
 }
 static void swf_quad(int image, const SwfQuad *q) { osk_gfx_ui_poly(image, q->x, q->y, q->u0, q->v0, q->u1, q->v1, q->rgba, q->add); }
 

@@ -10,7 +10,8 @@ Status values: `done`, `in progress`, `pending`, `blocked`.
 | S-001 | Platform | OpenSK-Vita to PortMaster port | in progress |
 | S-002 | Renderer | Native GLES 3.0/3.1 backend (Vulkan later) | in progress |
 | S-003 | Video | Resolution, aspect ratio and adjustable render resolution | in progress |
-| S-004 | HUD | HUD switches between 4:3 and 16:9 based on resolution | pending implementation |
+| S-004 | HUD | HUD switches between 4:3 and 16:9 based on resolution | in progress |
+| S-011 | Maintenance | Keep upstream (j-w-i/OpenSK-Vita) updates mergeable | in progress |
 | S-005 | Performance | Configurable frame target below 60 FPS | in progress |
 | S-006 | Performance | Configurable draw distance | in progress |
 | S-007 | Settings | General settings and control remapping | in progress |
@@ -119,11 +120,26 @@ Acceptance checks:
 - Switching 4:3/16:9 does not require re-authoring `hud.osk` or manually selecting a HUD layout
   separate from the resolution.
 
-Implementation notes (current known gap):
+Implementation notes:
 
-- Current baked-HUD adaptation is a post-build vertical remap gated by `osk_ui_screen_h() > 545`,
-  which handles taller 4:3 canvases but not the 16:9 960x540 case and is not explicitly tied to a
-  4:3/16:9 layout decision. It also needs verification across all HUD elements and fallback HUD.
+- Effective aspect comes from `osk_ui_screen_w/screen_h` (set from `osk_pm_config_internal_aspect`
+  at startup in `main_portmaster.c`: `960 x round(960 / aspect)`), exposed as `osk_ui_aspect()`.
+  No single hardcoded height threshold: the baked HUD remap applies whenever the current canvas
+  height differs from the authored 544.
+- Baked HUD (`hud.osk`, authored 960x544): after building, quads/rects/texts are shifted vertically
+  by `osk_ui_anchor_dy(yc, 544)` — linear in the authored centre fraction (`osk_ui_anchor_dy` in
+  `engine/core/ui_metrics.c`) — so the top stays at the top, the centre (crosshair) moves to the
+  new centre and the bottom (meters) moves to the new bottom, with element sizes unchanged.
+  Floating quest markers are excluded (already projected in current-canvas coordinates by
+  `quest_floats`), and subtitles are excluded from the generic remap because `osk_hud_subtitle`
+  already anchor-shifts the block's bottom edge by the full height delta.
+- Fallback rect HUD (`hud.c`): already anchored on `OSK_HUD_W/H` (compass top, crosshair/prompt/
+  dead centred, bars at `OSK_HUD_H - 18`), so it follows the canvas with no change.
+- Runtime changes take effect on the next built frame because the canvas size is read per build.
+- Tests: `tests/hud_test.c` (`test_aspect_switch`, fallback: 720 and 540 canvases, restores 544)
+  and `tests/hud_art_test.c` (subtitle bottom edge at 720/540, only when `hud.osk` is present).
+  Visual check of the baked HUD at 4:3 still needs a real `hud.osk`/device capture (S-004 stays
+  "in progress" until then).
 
 ## S-005 — Configurable frame target below 60 FPS
 
@@ -182,3 +198,18 @@ Implementation notes (current known gap):
   strategy, and profile present/UI costs.
 - Keep configurable quality/resolution/FPS/draw-distance controls so the user can trade quality for
   frame rate.
+
+## S-011 — Keep upstream updates mergeable
+
+- Upstream is `j-w-i/OpenSK-Vita`; the fork must remain able to merge upstream changes
+  (e.g. `1.1.x` updates) without heroic conflict resolution.
+- Put PortMaster-specific code in fork-only locations where possible:
+  `compat/portmaster/`, `engine/gfx/portmaster/`, `engine/app/portmaster/`,
+  `engine/shaders/portmaster/`, `engine/platform/portmaster.h`, `docs/portmaster/`.
+- Changes to shared/upstream files must be minimal, localized and behavior-preserving at upstream
+  defaults (e.g. the 960x544 virtual canvas), and must not reformat upstream code. Prefer new
+  helpers in fork-added files (e.g. `engine/core/ui_metrics.c`) called from small hook points in
+  shared files, over spreading `#ifdef OSK_PORTMASTER` blocks through upstream logic.
+- After merging upstream: re-run the host tests (at least HUD/UI/quality) and the PortMaster build
+  preset, and fix conflicts in the fork's favor only where the behavior is intentionally
+  PortMaster-specific.

@@ -27,6 +27,7 @@
 
 #define PI_F 3.14159265f
 #define FPS 24.f /* hudmenu.gfx frame rate: every clip timeline below is in these frames */
+#define HUD_AUTHORED_H 544.f /* virtual canvas height the baked hud.osk layout was authored on (960x544) */
 
 static struct {
     const u8 *base;
@@ -366,7 +367,9 @@ int osk_hud_subtitle(OskHudList *o, const char *s) {
     if (!ts.f) return -1;
     ts.shadow = 1;
     const f32 k = s_sub_scale > 1.f ? want / (f32)ts.f->size_px : 1.f;
-    const f32 cx = a->x + a->aux[0] * 0.5f, bottom = a->y + a->aux[1];
+    /* bottom-anchored (verticalAutoSize "bottom"): the block's bottom edge moves with the canvas
+     * height (4:3 = 960x720 sits 176 px lower than the authored 960x544; 16:9 = 960x540 sits 4 px up) */
+    const f32 cx = a->x + a->aux[0] * 0.5f, bottom = a->y + a->aux[1] + (osk_ui_screen_h() - HUD_AUTHORED_H);
     const f32 bw = fminf(a->aux[0] * s_sub_scale, 760.f) / k, bx = cx - bw * 0.5f;
     const char *st[8];
     u32 ln[8];
@@ -844,12 +847,15 @@ void hud_art_build(OskHud *h, const OskHudInput *in, OskHudList *o, const f32 ba
         hud_enemy_meter(h, in, fr);
     }
     grow(o, g0, top_x, top_y, hs);
-    /* ---- floating quest markers: the tip over the target */
+    /* ---- floating quest markers: the tip over the target (already in current-canvas coordinates:
+     * excluded from the aspect remap at the end of this function) */
     const OskHudSprite *fm = in->float_count ? sprite("marker_quest") : NULL;
+    const u32 float_i0 = o->quad_count;
     for (u32 i = 0; fm && i < in->float_count; i++) {
         const OskHudFloat *f = &in->floats[i];
         spr(o, fm, f->x - fm->x - fm->w * 0.5f, f->y - fm->y - fm->h, 0, fm->w, f->alpha);
     }
+    const u32 float_i1 = o->quad_count;
     g0 = o->quad_count;
     /* ---- crosshair */
     if (in->crosshair && !in->dead) spr_full(o, sprite(in->back || (in->prompt && in->prompt[0] == '~') ? "crosshair_target" : "crosshair"), 1.f);
@@ -1035,29 +1041,30 @@ void hud_art_build(OskHud *h, const OskHudInput *in, OskHudList *o, const f32 ba
         const u32 a = (u32)(clamp01(in->help_alpha) * 255.f + 0.5f);
         text_box(o, MEDIUM, 22.f, OSK_HUD_W * 0.08f, 544.f * 0.46f, OSK_HUD_W * 0.42f, 0, (a << 24) | 0x00FFFFFFu, in->help);
     }
-    /* ---- subtitles */
+    /* ---- subtitles (bottom-anchored inside osk_hud_subtitle: excluded from the remap below) */
+    const u32 sub_i0 = o->quad_count;
     if (in->subtitle) osk_hud_subtitle(o, in->subtitle);
+    const u32 sub_i1 = o->quad_count;
     if (in->dead) text_box(o, MEDIUM, 24.f, 0.f, 272.f - 20.f, OSK_HUD_W, 2, 0xFFFFFFFFu, "You Died");
-#ifdef OSK_PORTMASTER
-    /* The baked HUD movie is authored on 960x544. On taller virtual canvases (4:3 = 960x720) spread the
-     * elements out between the top and bottom anchors while keeping their pixel heights (square pixels). */
-    const f32 nh = osk_ui_screen_h();
-    if (nh > 545.f) {
-        const f32 dy = nh - 544.f;
+    /* Aspect adaptation (S-004): the baked HUD is authored on 960x544. On any other virtual canvas
+     * height (4:3 = 960x720, 16:9 = 960x540, ...) spread the elements between the top, centre and
+     * bottom anchors by their authored centre fraction, keeping their sizes (square pixels).
+     * No-op at the authored height (the upstream/Vita canvas), so this stays merge-friendly. */
+    if (osk_ui_screen_h() != HUD_AUTHORED_H) {
         for (u32 i = 0; i < o->quad_count; i++) {
+            if ((i >= float_i0 && i < float_i1) || (i >= sub_i0 && i < sub_i1)) continue;
             OskHudQuad *q = &o->quads[i];
-            f32 yc = q->y + q->h * 0.5f, t = yc / 544.f;
-            if (t < 0.f) t = 0.f;
-            if (t > 1.f) t = 1.f;
-            q->y += dy * t;
+            q->y += osk_ui_anchor_dy(q->y + q->h * 0.5f, HUD_AUTHORED_H);
         }
         for (u32 i = 0; i < o->rect_count; i++) {
             OskHudRect *r = &o->rects[i];
-            f32 yc = (f32)r->y + (f32)r->h * 0.5f, t = yc / 544.f;
-            if (t < 0.f) t = 0.f;
-            if (t > 1.f) t = 1.f;
-            r->y = (s16)((f32)r->y + dy * t + 0.5f);
+            const f32 dy = osk_ui_anchor_dy((f32)r->y + (f32)r->h * 0.5f, HUD_AUTHORED_H);
+            r->y = (s16)floorf((f32)r->y + dy + 0.5f);
+        }
+        for (u32 i = 0; i < o->text_count; i++) {
+            OskHudText *t = &o->texts[i];
+            const f32 dy = osk_ui_anchor_dy((f32)t->y + (f32)OSK_HUD_GLYPH_H * 0.5f, HUD_AUTHORED_H);
+            t->y = (s16)floorf((f32)t->y + dy + 0.5f);
         }
     }
-#endif
 }

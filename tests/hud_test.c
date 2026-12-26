@@ -66,8 +66,54 @@ static void test_enemy_meter(void) {
     CHECK(h.enemy_pct == 100.f);
 }
 
+/* S-004: the fallback HUD follows the virtual canvas (resolution/aspect): top stays at the top,
+ * crosshair at the vertical centre, bars at the bottom, everything inside the canvas. */
+static void test_aspect_switch(void) {
+    OskHud h;
+    OskHudList l;
+    OskHudInput in;
+    osk_hud_init(&h);
+    memset(&in, 0, sizeof in);
+    in.dt = 1.f / 30.f;
+    in.av[0] = in.av[1] = in.av[2] = 0.5f;
+    in.in_combat = 1; /* bars shown */
+    in.crosshair = 1;
+    in.prompt = "~ Open door";
+    osk_ui_set_screen_size(960.f, 720.f); /* 4:3 (640x480 render) */
+    CHECK(OSK_HUD_H == 720 && fabsf(osk_ui_aspect() - 4.f / 3.f) < 0.01f);
+    for (int i = 0; i < 10; i++) osk_hud_build(&h, &in, &l);
+    int cross_y = -1, top = 0, bottom = 0, prompt_y = -1;
+    for (u32 i = 0; i < l.rect_count; i++) {
+        const OskHudRect *r = &l.rects[i];
+        CHECK(r->x >= -4 && r->y >= 0 && r->x + r->w <= OSK_HUD_W + 4 && r->y + r->h <= OSK_HUD_H);
+        if (r->w == 6 && r->h == 2) cross_y = r->y;
+        if (r->y < 40) top = 1;
+        if (r->y + r->h > 700) bottom = 1;
+    }
+    for (u32 i = 0; i < l.text_count; i++) {
+        CHECK(l.texts[i].x >= 0 && l.texts[i].y >= 0 && l.texts[i].y < OSK_HUD_H);
+        if (strstr(l.texts[i].text, "Open door")) prompt_y = l.texts[i].y;
+    }
+    CHECK(cross_y == 359 && top && bottom);       /* centre 360, compass top, bars bottom */
+    CHECK(prompt_y == 420);                       /* centre + 60 */
+    osk_ui_set_screen_size(960.f, 540.f); /* 16:9 (960x540 render) */
+    CHECK(OSK_HUD_H == 540 && fabsf(osk_ui_aspect() - 16.f / 9.f) < 0.01f);
+    osk_hud_build(&h, &in, &l);
+    cross_y = -1;
+    bottom = 0;
+    for (u32 i = 0; i < l.rect_count; i++) {
+        const OskHudRect *r = &l.rects[i];
+        CHECK(r->y >= 0 && r->y + r->h <= OSK_HUD_H); /* nothing clipped at the bottom */
+        if (r->w == 6 && r->h == 2) cross_y = r->y;
+        if (r->y + r->h > 520) bottom = 1;
+    }
+    CHECK(cross_y == 269 && bottom); /* centre 270, bars at the 540 bottom */
+    osk_ui_set_screen_size(960.f, 544.f); /* restore the authored canvas */
+}
+
 int main(void) {
     test_enemy_meter();
+    test_aspect_switch();
     const f32 PI = 3.14159265f;
     /* compass: centre = facing, +-90 deg at the strip edges, behind = hidden */
     int c = osk_hud_compass_x(0.f, 0.f);

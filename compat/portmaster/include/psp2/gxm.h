@@ -152,7 +152,8 @@ typedef enum SceGxmTextureFormat {
     SCE_GXM_TEXTURE_FORMAT_UBC2_ABGR = 9,
     SCE_GXM_TEXTURE_FORMAT_UBC3_ABGR = 10,
     SCE_GXM_TEXTURE_FORMAT_UBC4_1RRR = 11,
-    SCE_GXM_TEXTURE_FORMAT_UBC5_00GR = 12
+    SCE_GXM_TEXTURE_FORMAT_UBC5_00GR = 12,
+    SCE_GXM_TEXTURE_FORMAT_UBC4_R111 = 13 /* BC4 data in alpha, RGB = 1 (white * coverage) */
 } SceGxmTextureFormat;
 
 typedef enum SceGxmTextureFilter {

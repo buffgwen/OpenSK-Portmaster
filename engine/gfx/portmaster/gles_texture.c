@@ -124,6 +124,13 @@ static int fmt_info(u32 fmt, FmtInfo *f)
         f->swz[0] = f->swz[1] = f->swz[2] = GL_RED;
         f->swz[3] = GL_ONE;
         return 1;
+    case SCE_GXM_TEXTURE_FORMAT_UBC4_R111: /* bc_kind 6: BC4 value in alpha, RGB white */
+        f->is_bc = 1; f->bc_kind = 6; f->elem_bytes = 8; f->bw = f->bh = 4;
+        f->native_comp = s_has_rgtc;
+        f->internal = GL_COMPRESSED_RED_RGTC1_EXT;
+        f->swz[0] = f->swz[1] = f->swz[2] = GL_ONE;
+        f->swz[3] = GL_RED;
+        return 1;
     case SCE_GXM_TEXTURE_FORMAT_UBC5_00GR:
         f->is_bc = 1; f->bc_kind = 5; f->elem_bytes = 16; f->bw = f->bh = 4;
         f->native_comp = s_has_rgtc;
@@ -282,6 +289,13 @@ static void decode_bc(const FmtInfo *f, const u8 *blocks, u32 bw, u32 bh, u32 lw
                 bc4_block(blk, red);
                 for (int i = 0; i < 16; i++) {
                     pixels[i][0] = red[i]; pixels[i][1] = red[i]; pixels[i][2] = red[i]; pixels[i][3] = 255;
+                }
+                break;
+            }
+            case 6: { /* UBC4_R111: white * coverage */
+                bc4_block(blk, red);
+                for (int i = 0; i < 16; i++) {
+                    pixels[i][0] = 255; pixels[i][1] = 255; pixels[i][2] = 255; pixels[i][3] = red[i];
                 }
                 break;
             }

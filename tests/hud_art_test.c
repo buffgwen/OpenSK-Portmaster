@@ -3,6 +3,7 @@
  * composites a sample frame (bars at 60/100/35 %, enemy, prompt, compass facing ~NE) to that path as a PPM over a
  * grey background so the layout can be compared with the original by eye (scratch output, never committed). */
 #include "hud/hud.h"
+#include "core/ui_metrics.h"
 #include <osk/hud.h>
 #include "core_check.h"
 
@@ -297,6 +298,29 @@ int main(void) {
             CHECK(cx1 - cx0 > 274.f * 1.4f && fabsf((cx0 + cx1) * 0.5f - OSK_HUD_W * 0.5f) < 4.f);
         }
         if (!getenv("OSK_HUD_PREVIEW_SCALE")) osk_hud_set_scale(1.f, 1.f);
+        /* S-004: subtitles keep their bottom edge on any canvas (720 = 4:3, 540 = 16:9), same size */
+        osk_hud_set_scale(1.f, 1.f);
+        osk_ui_set_screen_size(960.f, 720.f);
+        memset(&sub, 0, sizeof sub);
+        CHECK(osk_hud_subtitle(&sub, "Hey, you. You're finally awake. You were trying to cross the border, right? Walked "
+                                     "right into that Imperial ambush, same as us, and that thief over there.") == 2);
+        sy0 = 1e9f, sy1 = -1e9f;
+        for (u32 i = 0; i < sub.quad_count; i++) {
+            sy0 = fminf(sy0, sub.quads[i].y), sy1 = fmaxf(sy1, sub.quads[i].y + sub.quads[i].h);
+        }
+        printf("subtitle 4:3: y %.1f..%.1f\n", sy0, sy1);
+        CHECK(sy1 <= 720.f && fabsf((sy1 - sy0) - h1) < 2.f && sy1 > 600.f);
+        osk_ui_set_screen_size(960.f, 540.f);
+        memset(&sub, 0, sizeof sub);
+        CHECK(osk_hud_subtitle(&sub, "Hey, you. You're finally awake. You were trying to cross the border, right? Walked "
+                                     "right into that Imperial ambush, same as us, and that thief over there.") == 2);
+        sy0 = 1e9f, sy1 = -1e9f;
+        for (u32 i = 0; i < sub.quad_count; i++) {
+            sy0 = fminf(sy0, sub.quads[i].y), sy1 = fmaxf(sy1, sub.quads[i].y + sub.quads[i].h);
+        }
+        printf("subtitle 16:9: y %.1f..%.1f\n", sy0, sy1);
+        CHECK(sy1 <= 540.f && fabsf((sy1 - sy0) - h1) < 2.f);
+        osk_ui_set_screen_size(960.f, 544.f);
     }
     { /* HOST cost of a busy frame: every element + subtitle + 4 messages + a quest note (printed, not checked) */
         OskHudInput b = in;
