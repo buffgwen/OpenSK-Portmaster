@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<gameList>
+  <game>
+    <path>./OpenSK.sh</path>
+    <name>OpenSK</name>
+    <desc>Open-source engine reimplementation of The Elder Scrolls V: Skyrim (2011). Plays the whole world, cities and interiors from game data converted from your own copy on a PC, with quests, combat, magic and shouts. No game data is included.</desc>
+    <releasedate>20111111T000000</releasedate>
+    <developer>Bethesda Game Studios</developer>
+    <publisher>Bethesda Softworks</publisher>
+    <genre>RPG</genre>
+  </game>
+</gameList>

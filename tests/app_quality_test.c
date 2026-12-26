@@ -48,8 +48,11 @@ int main(void) {
     CHECK(q.point_lights_max == 4); /* clamped */
     CHECK(feq(q.lod_switch_cells[0], 4.f) && feq(q.lod_switch_cells[2], 32.f) && feq(q.lod_radius_cells, 20.f));
     CHECK(q.gov_budget_ms == 0.f);
+    /* PortMaster sizes (640x480, 800x600, ...) are supported resolutions now */
+    CHECK(osk_quality_parse(&q, "m2 res=800x600") == 1);
+    CHECK(q.render_w == 800 && q.render_h == 600);
     /* unsupported resolution snaps to 960x544; bad keys are ignored */
-    CHECK(osk_quality_parse(&q, "m2 res=800x600 bogus=1 noequals") == 1);
+    CHECK(osk_quality_parse(&q, "m2 res=1234x567 bogus=1 noequals") == 1);
     CHECK(q.render_w == 960 && q.render_h == 544 && !strcmp(q.name, "m2+"));
     /* unknown profile / empty text -> m1 */
     CHECK(osk_quality_parse(&q, "ultra") == 0 && !strcmp(q.name, "m1"));

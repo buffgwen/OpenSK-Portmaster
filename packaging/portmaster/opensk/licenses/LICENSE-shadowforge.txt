@@ -1,0 +1,5 @@
+ShadowForge is the project owner's own library (sf_core.c and shadowforge.h),
+copied into this repository unchanged on 2026-12-11 and used by
+engine/app/mover_shadows.c. It is part of the OpenSK-Vita sources and is
+distributed under the project's MIT license; see LICENSE-opensk.txt in this
+folder for the full text.

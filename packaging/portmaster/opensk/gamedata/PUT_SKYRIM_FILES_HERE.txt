@@ -1,0 +1,21 @@
+PUT YOUR CONVERTED SKYRIM FILES HERE
+
+OpenSK contains no game data. To play you need the data of your own legally
+obtained copy of Skyrim (2011, the Legendary Edition data), converted on a PC
+with the OpenSK converters. Skyrim Special Edition does not work.
+
+1. On a PC, get the converters from the OpenSK-Vita repository
+   (https://github.com/j-w-i/OpenSK-Vita) and convert your Skyrim copy, for
+   example with:
+
+       python3 scripts/convert_all.py --data "<your Skyrim>/Data"
+
+   The conversion takes roughly 10-15 minutes plus some 6.5 GB of output.
+2. Copy everything the converter produced into this folder
+   (ports/opensk/gamedata/), including opensk_manifest.txt. The .osk, .oswf
+   and .oswz files must sit directly in this folder.
+3. Launch the port again.
+
+The converted files are made from Skyrim's data and belong to Bethesda:
+keep them for yourself and never share them. This instruction file is
+ignored by the game and by the launch script's data check.

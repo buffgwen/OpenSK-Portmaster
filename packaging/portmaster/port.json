@@ -1,0 +1,34 @@
+{
+  "version": 4,
+  "name": "opensk.zip",
+  "items": [
+    "OpenSK.sh",
+    "opensk"
+  ],
+  "items_opt": [],
+  "attr": {
+    "title": "OpenSK",
+    "porter": [
+      "buffgwen"
+    ],
+    "desc": "Open-source engine reimplementation that plays The Elder Scrolls V: Skyrim (2011) from your own converted game data. Explore the whole world, its cities and interiors, with quests, combat, magic and shouts. No game data is included.",
+    "desc_md": null,
+    "inst": "Convert your own copy of Skyrim (2011) on a PC with the OpenSK converters and copy the converted files, including opensk_manifest.txt, into ports/opensk/gamedata/ before launching. Skyrim Special Edition data does not work.",
+    "inst_md": null,
+    "genres": [
+      "rpg",
+      "action"
+    ],
+    "image": null,
+    "rtr": false,
+    "exp": false,
+    "runtime": [],
+    "store": [],
+    "availability": "paid",
+    "reqs": [],
+    "arch": [
+      "aarch64"
+    ],
+    "min_glibc": "2.34"
+  }
+}

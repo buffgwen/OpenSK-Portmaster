@@ -16,7 +16,7 @@ Status values: `done`, `in progress`, `pending`, `blocked`.
 | S-006 | Performance | Configurable draw distance | in progress |
 | S-007 | Settings | General settings and control remapping | in progress |
 | S-008 | Data | PC-side conversion; user-provided converted game data only | done (workflow) |
-| S-009 | Packaging | PortMaster main-package rules and deliverables | pending |
+| S-009 | Packaging | PortMaster main-package rules and deliverables | in progress |
 | S-010 | Performance | Must deliver good playable performance | in progress |
 
 ## S-001 — OpenSK-Vita to PortMaster port
@@ -188,6 +188,27 @@ Implementation notes:
 - Include `conf/opensk.cfg` default, `gamedata/PUT_SKYRIM_FILES_HERE.txt` placeholder, and
   `licenses/` (engine MIT license and third-party notices as applicable).
 - Review the Skyrim / main-PortMaster approval caveat in S-001 before submission.
+
+Implementation notes:
+
+- Package tree lives in `packaging/portmaster/` in this repo, in PR/submission layout:
+  `OpenSK.sh`, `port.json` (schema v4, `availability: "paid"`, `rtr: false`, no store link yet),
+  `gameinfo.xml`, `README.md`, and the game folder `opensk/` with `conf/opensk.cfg` (defaults),
+  `gamedata/PUT_SKYRIM_FILES_HERE.txt`, `licenses/` (OpenSK MIT, meshoptimizer, stb, ShadowForge
+  note) and an empty `libs.aarch64/` (`.keep`). SDL2/GLES system libraries are never bundled.
+- Launcher (`OpenSK.sh`, committed mode 644): standard boilerplate header, native GLES path (no
+  gl4es), gptokeyb2 kill-switch-only (the game reads the pad via SDL and remaps controls in-game,
+  so no `.ini` ships), data check on `gamedata/opensk_manifest.txt` with `pm_show_error` and exit 1,
+  `chmod +x` on the binary, `pm_platform_helper`, then `pm_finish`. Verified by simulating the
+  PortMaster environment with stubs: missing data exits 1 without launching; with a manifest the
+  (fake) binary runs and gets its exec bit back.
+- Still blocked before a submission zip can be cut:
+  - the aarch64 binary itself (native aarch64 build in a PortMaster environment per reference
+    section 3.1; verify `min_glibc` from the actual ELF, currently assumed 2.34);
+  - a real 640x480 gameplay screenshot (and cover) captured on device; no fake/generated images
+    (`gameinfo.xml` therefore has no `<image>` yet and `port.json` `image` is null);
+  - on-device testing (launch, controls, performance, gptokeyb2/PortMaster messages);
+  - the store link for the paid 2011 game and the multiverse/crew approval question in S-001.
 
 ## S-010 — Performance target
 
