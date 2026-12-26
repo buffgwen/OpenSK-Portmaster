@@ -84,10 +84,15 @@ def analyze_sounds(categories):
 def analyze_skse(categories):
     """Analyze SKSE-related files."""
     skse_files = []
-    for ext in (".dll", ".dll", ".so"):
+    seen = set()
+    for ext in (".dll", ".so"):
         for rel, sz in categories.get(ext, []):
-            if "skse" in rel.lower() or "dll" in rel.lower():
+            key = (rel, sz)
+            if key in seen:
+                continue
+            if "skse" in rel.lower() or "dll" in rel.lower() or "skse" in os.path.basename(rel).lower():
                 skse_files.append((rel, sz, ext))
+                seen.add(key)
     # Also check for SKSE plugin configs
     for ext in (".ini", ".json", ".toml"):
         for rel, sz in categories.get(ext, []):
