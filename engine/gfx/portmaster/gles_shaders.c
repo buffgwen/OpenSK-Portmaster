@@ -262,37 +262,105 @@ int sceGxmSetUniformDataF(void *buffer, const SceGxmProgramParameter *q, unsigne
 
 /* ---- GL shader compilation / linking ----------------------------------------------------------- */
 
-GLuint pm_shader_stage(const SceGxmProgram *p)
+/* Lax compilation (S-012): the fast path most GPUs want. The vertex stage keeps highp compute
+ * (world positions) but its varyings go out mediump; the fragment stage defaults to mediump
+ * float. Both stages must agree on varying precision to link, hence the pair is always compiled
+ * in one mode. Strict mode is the generated source unchanged (all highp). Returns a malloc'd
+ * copy for the lax variant, NULL for strict (use the baked source as-is). */
+static char *pm_lax_source(const char *src, int fragment)
 {
-    if (!p || p->compile_failed) return 0;
-    if (p->gl_shader) return p->gl_shader;
+    const size_t len = strlen(src);
+    size_t extra = fragment && strstr(src, "precision highp float;") ? 2u : 0u;
+    for (const char *p = src; *p;) {
+        const char *eol = strchr(p, '\n');
+        size_t ll = eol ? (size_t)(eol - p) : strlen(p);
+        if ((ll > 4 && !strncmp(p, "out ", 4) && memmem(p, ll, " osk_v_", 7)) ||
+            (ll > 3 && !strncmp(p, "in ", 3) && memmem(p, ll, " osk_v_", 7)))
+            extra += 8u; /* "mediump " */
+        p = eol ? eol + 1 : p + ll;
+    }
+    char *out = (char *)malloc(len + extra + 1);
+    if (!out) return NULL;
+    char *d = out;
+    for (const char *p = src; *p;) {
+        const char *eol = strchr(p, '\n');
+        size_t ll = eol ? (size_t)(eol - p) : strlen(p);
+        if (fragment && ll >= 22 && !strncmp(p, "precision highp float;", 22)) {
+            memcpy(d, "precision mediump float;", 24);
+            d += 24;
+            memcpy(d, p + 22, ll - 22);
+            d += ll - 22;
+        } else if (ll > 4 && !strncmp(p, "out ", 4) && memmem(p, ll, " osk_v_", 7)) {
+            memcpy(d, "out mediump ", 12);
+            d += 12;
+            memcpy(d, p + 4, ll - 4);
+            d += ll - 4;
+        } else if (ll > 3 && !strncmp(p, "in ", 3) && memmem(p, ll, " osk_v_", 7)) {
+            memcpy(d, "in mediump ", 11);
+            d += 11;
+            memcpy(d, p + 3, ll - 3);
+            d += ll - 3;
+        } else {
+            memcpy(d, p, ll);
+            d += ll;
+        }
+        if (eol) *d++ = '\n';
+        p = eol ? eol + 1 : p + ll;
+    }
+    *d = 0;
+    return out;
+}
+
+static int pm_shader_strict_only(void)
+{
+    static int v = -1;
+    if (v < 0) v = getenv("OSK_PM_SHADER_STRICT") ? 1 : 0;
+    return v;
+}
+
+GLuint pm_shader_stage(const SceGxmProgram *p, int strict)
+{
+    const int mode = strict ? 1 : 0;
+    if (!p || p->compile_failed[mode]) return 0;
+    if (p->gl_shader[mode]) return p->gl_shader[mode];
     const char *src = pm_program_glsl(p->name);
     if (!src) {
         PM_LOGE("no GLSL source for program '%s'", p->name);
-        ((SceGxmProgram *)p)->compile_failed = 1;
+        ((SceGxmProgram *)p)->compile_failed[mode] = 1;
         return 0;
+    }
+    char *lax = NULL;
+    if (!strict) {
+        lax = pm_lax_source(src, p->fragment);
+        if (!lax) {
+            ((SceGxmProgram *)p)->compile_failed[mode] = 1;
+            return 0;
+        }
+        src = lax;
     }
     GLuint sh = glCreateShader(p->fragment ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER);
     if (!sh) {
         PM_LOGE("glCreateShader failed for '%s'", p->name);
-        ((SceGxmProgram *)p)->compile_failed = 1;
+        ((SceGxmProgram *)p)->compile_failed[mode] = 1;
+        free(lax);
         return 0;
     }
     glShaderSource(sh, 1, &src, NULL);
     glCompileShader(sh);
     GLint ok = 0;
     glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+    free(lax); /* glShaderSource copies the string */
     if (!ok) {
         char log[1024];
         GLsizei n = 0;
         glGetShaderInfoLog(sh, sizeof log - 1, &n, log);
         log[n < (GLsizei)sizeof log ? n : (GLsizei)sizeof log - 1] = 0;
-        PM_LOGE("GLSL compile failed for %s '%s': %s", p->fragment ? "fragment" : "vertex", p->name, log);
+        PM_LOGE("GLSL %s compile failed for %s '%s': %s", strict ? "strict" : "lax", p->fragment ? "fragment" : "vertex", p->name, log);
         glDeleteShader(sh);
-        ((SceGxmProgram *)p)->compile_failed = 1;
+        ((SceGxmProgram *)p)->compile_failed[mode] = 1;
         return 0;
     }
-    ((SceGxmProgram *)p)->gl_shader = sh;
+    ((SceGxmProgram *)p)->gl_shader[mode] = sh;
     return sh;
 }
 
@@ -319,35 +387,42 @@ PmLinkedProgram *pm_link_program(const SceGxmProgram *vs, const SceGxmProgram *f
             l->vs = vs;
             l->fs = fs;
             for (u32 k = 0; k < PM_MAX_PARAMS; k++) l->vdef_loc[k] = l->fdef_loc[k] = -1;
-            GLuint vsh = pm_shader_stage(vs), fsh = pm_shader_stage(fs);
-            GLuint prog = (vsh && fsh) ? glCreateProgram() : 0;
-            if (!prog) {
+            /* lax first (fast path); this specific pair falls back to strict on any failure */
+            const int attempts = pm_shader_strict_only() ? 1 : 2;
+            for (int attempt = 0; attempt < attempts && !l->gl_prog; attempt++) {
+                const int strict = pm_shader_strict_only() ? 1 : attempt;
+                GLuint vsh = pm_shader_stage(vs, strict), fsh = pm_shader_stage(fs, strict);
+                GLuint prog = (vsh && fsh) ? glCreateProgram() : 0;
+                if (!prog) continue;
+                glAttachShader(prog, vsh);
+                glAttachShader(prog, fsh);
+                for (u32 k = 0; k < vs->nparams; k++) {
+                    const SceGxmProgramParameter *q = &vs->param[k];
+                    if (q->category == SCE_GXM_PARAMETER_CATEGORY_ATTRIBUTE)
+                        glBindAttribLocation(prog, q->attr_index, q->name);
+                }
+                glLinkProgram(prog);
+                GLint ok = 0;
+                glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+                if (!ok) {
+                    char log[1024];
+                    GLsizei len = 0;
+                    glGetProgramInfoLog(prog, sizeof log - 1, &len, log);
+                    log[len < (GLsizei)sizeof log ? len : (GLsizei)sizeof log - 1] = 0;
+                    PM_LOGE("GLSL %s link failed for %s + %s: %s", strict ? "strict" : "lax", vs->name, fs->name, log);
+                    glDeleteProgram(prog);
+                    continue;
+                }
+                l->gl_prog = prog;
+                l->strict = (u8)strict;
+            }
+            if (!l->gl_prog) {
                 l->failed = 1;
                 s_link_tab[i] = l;
                 return l;
             }
-            glAttachShader(prog, vsh);
-            glAttachShader(prog, fsh);
-            for (u32 k = 0; k < vs->nparams; k++) {
-                const SceGxmProgramParameter *q = &vs->param[k];
-                if (q->category == SCE_GXM_PARAMETER_CATEGORY_ATTRIBUTE)
-                    glBindAttribLocation(prog, q->attr_index, q->name);
-            }
-            glLinkProgram(prog);
-            GLint ok = 0;
-            glGetProgramiv(prog, GL_LINK_STATUS, &ok);
-            if (!ok) {
-                char log[1024];
-                GLsizei len = 0;
-                glGetProgramInfoLog(prog, sizeof log - 1, &len, log);
-                log[len < (GLsizei)sizeof log ? len : (GLsizei)sizeof log - 1] = 0;
-                PM_LOGE("GLSL link failed for %s + %s: %s", vs->name, fs->name, log);
-                glDeleteProgram(prog);
-                l->failed = 1;
-                s_link_tab[i] = l;
-                return l;
-            }
-            l->gl_prog = prog;
+            {
+            GLuint prog = l->gl_prog;
             glUseProgram(prog);
             GLint bi = glGetUniformBlockIndex(prog, "OskFrameBlock");
             if ((GLuint)bi != GL_INVALID_INDEX) glUniformBlockBinding(prog, (GLuint)bi, 0);
@@ -372,6 +447,7 @@ PmLinkedProgram *pm_link_program(const SceGxmProgram *vs, const SceGxmProgram *f
                 }
             }
             glUseProgram(0);
+            }
             s_link_tab[i] = l;
             return l;
         }

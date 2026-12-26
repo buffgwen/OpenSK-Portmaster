@@ -40,9 +40,9 @@ struct SceGxmProgram {
     u32 nparams;
     SceGxmProgramParameter param[PM_MAX_PARAMS];
     u32 uses_ub_mask; /* bit 0 / 1: OskFrameBlock / OskMatBlock declared */
-    GLuint gl_shader;
-    u8 compile_failed;
-    u8 _pad[3];
+    GLuint gl_shader[2];      /* [0] lax (mediump fragment/varyings), [1] strict (all highp) */
+    u8 compile_failed[2];
+    u8 _pad[2];
 };
 
 /* parsed table / GLSL lookup (called lazily by osk_shader_blob) */
@@ -56,9 +56,10 @@ typedef struct PmLinkedProgram {
     GLint vdef_loc[PM_MAX_PARAMS];
     GLint fdef_loc[PM_MAX_PARAMS];
     u8 failed;
+    u8 strict; /* 1: linked from the strict (all-highp) sources */
 } PmLinkedProgram;
 PmLinkedProgram *pm_link_program(const SceGxmProgram *vs, const SceGxmProgram *fs);
-GLuint pm_shader_stage(const SceGxmProgram *p);
+GLuint pm_shader_stage(const SceGxmProgram *p, int strict);
 
 /* half float conversion for f16 default uniforms */
 f32 pm_half_to_float(u16 h);

@@ -46,7 +46,10 @@ int osk_pm_video_init(void)
     }
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    /* ES 3.1 preferred (half-float linear filtering and texture LOD bias are core there);
+     * ES 3.0 is the fallback below. OSK_PM_FORCE_ES30=1 pins 3.0 for A/B testing. */
+    const int es_minor = getenv("OSK_PM_FORCE_ES30") ? 0 : 1;
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, es_minor);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
@@ -69,6 +72,11 @@ int osk_pm_video_init(void)
         return -1;
     }
     s_glctx = SDL_GL_CreateContext(s_win);
+    if (!s_glctx && es_minor == 1) {
+        OSK_LOGI("ES 3.1 context failed (%s), retrying with ES 3.0", SDL_GetError());
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+        s_glctx = SDL_GL_CreateContext(s_win);
+    }
     if (!s_glctx) {
         OSK_LOGE("SDL GLES3 context failed: %s", SDL_GetError());
         SDL_DestroyWindow(s_win);

@@ -266,7 +266,17 @@ Review of the current pipeline (Skyrim is a 7th-generation title, so all of it i
 - Runtime: the shim lazily compiles each stage once and links each `(vs, fs)` pair on first draw
   (2030 prewarmed pairs). A compile/link failure on a given driver logs and permanently marks the
   stage/pair failed; draws using it are skipped (invisible geometry), with no fallback variant.
-- Context: SDL requests an OpenGL ES 3.0 context; there is no 3.1-preference retry.
+- Context: SDL now requests OpenGL ES 3.1 first and falls back to 3.0 if creation fails
+  (`OSK_PM_FORCE_ES30=1` pins 3.0). On desktop NVIDIA the driver hands back a 3.2 context either
+  way; mobile EGL drivers honor the requested version more closely.
+- Lax/strict compilation (implemented): by default every pair is first compiled and linked lax
+  (fragment stage at mediump float, varyings mediump in both stages, vertex compute stays highp;
+  the transform is applied to the generated source at compile time). If either stage fails to
+  compile or the pair fails to link, that specific pair is recompiled and relinked strict (the
+  generated all-highp source unchanged) and cached per mode; `OSK_PM_SHADER_STRICT=1` forces
+  strict everywhere for A/B testing. Verified on desktop GLES: all 899 stages compile in both
+  modes and the engine's program pairs link in both modes (the only same-stem sweep failures are
+  pairs the engine never uses, e.g. `post_v`+`post_f` instead of `post_v`+`post_mix_f`).
 
 What already adapts per GPU:
 
@@ -285,22 +295,22 @@ vs Panfrost):
    where it is core) and half-float descriptors fall back to NEAREST samplers without it.
 2. Fragment precision/performance: `highp` everywhere is correct but expensive on Mali-class
    fragment shaders; `mediump` is roughly half-rate there but can shimmer on large UVs/world
-   varyings. Adaptation (phase 2): generate the precision header per stage with world-space
-   varyings kept highp, or runtime-select both stages together (precision must match on varyings
-   at link time) behind a config/env switch, validated per device.
+   varyings. Adaptation (done, pending device A/B): the lax mode above is the default base;
+   strict is the per-pair fallback. Whether mediump varyings shimmer on either device decides
+   if lax stays default there (`OSK_PM_SHADER_STRICT=1` pins strict).
 3. Shader compile/link failures are driver-specific (loop unrolling of dynamic light loops,
    uniform-vector limits for default uniforms, texture fetches in vertex shaders, implicit
-   derivatives in divergent branches). Adaptation (phase 2): keep a per-GPU failure log from the
-   existing `PM_LOGE` lines as the acceptance test on each device; only then add targeted
-   fallbacks (e.g. a no-lights or reduced variant) for pairs that actually fail.
+   derivatives in divergent branches). Adaptation (done in part): a failing pair now retries
+   strict instead of disappearing, and the `PM_LOGE` lines tag the mode (`lax`/`strict`) so each
+   device's log shows what actually failed. Remaining: if a pair fails in both modes on a device,
+   add a targeted reduced variant (e.g. no-lights) for that pair only.
 4. Startup hitches: 899 stage compiles plus up to 2030 lazy links land on first draws, and driver
    compile times vary widely. Adaptation (phase 2): precompile stages (and optionally link the
    prewarmed pairs) during loading screens in per-frame budgets; a disk shader-binary cache is
    **not** planned (keys would have to include vendor/renderer/version and the failure modes
    outweigh the gain).
-5. ES 3.1: a 3.1-preferred context (with 3.0 fallback) would make half-linear and texture LOD bias
-   core features. Deferred until both devices are tested on 3.0, to avoid changing two variables
-   at once.
+5. ES 3.1: done (see Context above); half-linear and texture LOD bias are core there, and the
+   capability detection still covers plain 3.0 contexts.
 6. No renderer-name branching: adaptations key off queried capabilities
    (`glGetString`/extensions/`glGetShaderPrecisionFormat`), not device or CFW names, per S-011
    and the reference rules. Perf defaults (resolution/FPS/draw distance) stay user-configurable
