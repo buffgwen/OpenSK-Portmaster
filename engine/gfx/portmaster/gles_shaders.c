@@ -7,6 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dlfcn.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 
 extern const char *const osk_pm_program_table[];
 typedef struct OskPmGlsl {
@@ -294,6 +297,252 @@ static int pm_shader_strict_only(void)
     return v;
 }
 
+/* ---- shader registry + program binary cache (S-012) ------------------------------------------
+ * Shaders/pairs compiled or linked during gameplay (i.e. not by the startup precompile) are
+ * registered in conf/shader_registry.txt: next session the precompile does those first, and
+ * linked programs are saved as GL program binaries under conf/shadercache/ (keyed by pair,
+ * mode and the exact GL renderer/version/vendor strings) so later sessions skip recompiling
+ * them entirely. Every failure path falls back to source compilation. */
+static int s_precompiling;
+static char **s_reg;
+static int s_nreg, s_reg_cap, s_reg_loaded;
+
+static void pm_registry_load(void)
+{
+    if (s_reg_loaded) return;
+    s_reg_loaded = 1;
+    FILE *f = fopen("conf/shader_registry.txt", "r");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!line[0]) continue;
+        if (s_nreg == s_reg_cap) {
+            int nc = s_reg_cap ? s_reg_cap * 2 : 256;
+            char **n = (char **)realloc(s_reg, (size_t)nc * sizeof *n);
+            if (!n) break;
+            s_reg = n;
+            s_reg_cap = nc;
+        }
+        s_reg[s_nreg] = strdup(line);
+        if (s_reg[s_nreg]) s_nreg++;
+    }
+    fclose(f);
+}
+
+static int pm_registry_has(const char *line)
+{
+    pm_registry_load();
+    for (int i = 0; i < s_nreg; i++)
+        if (!strcmp(s_reg[i], line)) return 1;
+    return 0;
+}
+
+static void pm_registry_note(const char *line)
+{
+    if (s_precompiling || !line || pm_registry_has(line)) return;
+    FILE *f = fopen("conf/shader_registry.txt", "a");
+    if (f) {
+        fprintf(f, "%s\n", line);
+        fclose(f);
+    }
+    if (s_nreg == s_reg_cap) {
+        int nc = s_reg_cap ? s_reg_cap * 2 : 256;
+        char **n = (char **)realloc(s_reg, (size_t)nc * sizeof *n);
+        if (!n) return;
+        s_reg = n;
+        s_reg_cap = nc;
+    }
+    s_reg[s_nreg] = strdup(line);
+    if (s_reg[s_nreg]) s_nreg++;
+}
+
+static int pm_registry_wants_stage(const char *name)
+{
+    char prefix[160];
+    snprintf(prefix, sizeof prefix, "stage %s ", name);
+    pm_registry_load();
+    size_t pl = strlen(prefix);
+    for (int i = 0; i < s_nreg; i++)
+        if (!strncmp(s_reg[i], prefix, pl)) return 1;
+    return 0;
+}
+
+typedef void (*PmGetProgramBinaryFn)(GLuint program, GLsizei bufSize, GLsizei *length, GLenum *binaryFormat, void *binary);
+typedef void (*PmProgramBinaryFn)(GLuint program, GLenum binaryFormat, GLsizei length, const void *binary);
+static PmGetProgramBinaryFn s_getbin;
+static PmProgramBinaryFn s_setbin;
+static int s_bin_tried;
+
+static int pm_binary_api(void)
+{
+    if (!s_bin_tried) {
+        s_bin_tried = 1;
+        const char *e = (const char *)glGetString(GL_EXTENSIONS);
+        if (e && strstr(e, "get_program_binary")) {
+            s_getbin = (PmGetProgramBinaryFn)(void *)dlsym(RTLD_DEFAULT, "glGetProgramBinary");
+            s_setbin = (PmProgramBinaryFn)(void *)dlsym(RTLD_DEFAULT, "glProgramBinary");
+            if (!s_getbin || !s_setbin) {
+                s_getbin = NULL;
+                s_setbin = NULL;
+            }
+        }
+    }
+    return s_getbin && s_setbin;
+}
+
+static void pm_renderer_key(char *buf, size_t cap)
+{
+    const char *r = (const char *)glGetString(GL_RENDERER), *v = (const char *)glGetString(GL_VERSION),
+               *d = (const char *)glGetString(GL_VENDOR);
+    snprintf(buf, cap, "%s|%s|%s", r ? r : "", v ? v : "", d ? d : "");
+}
+
+static GLuint pm_cache_load(const SceGxmProgram *vs, const SceGxmProgram *fs, int strict, int *strict_out);
+
+int pm_shader_cache_present(void)
+{
+    if (!pm_binary_api()) return 0;
+    char key[512], got[512];
+    pm_renderer_key(key, sizeof key);
+    FILE *f = fopen("conf/shadercache/renderer.txt", "r");
+    if (!f) return 0;
+    size_t n = fread(got, 1, sizeof got - 1, f);
+    fclose(f);
+    got[n] = 0;
+    if (strcmp(got, key)) return 0;
+    /* Probe: only trust the cache (and skip the startup precompile) if this driver actually
+     * loads one of the saved binaries -- program-binary support is buggy on several drivers. */
+    pm_registry_load();
+    for (int i = 0; i < s_nreg; i++) {
+        const char *line = s_reg[i];
+        if (strncmp(line, "pair ", 5)) continue;
+        char vsn[128], fsn[128], mode[16];
+        if (sscanf(line, "pair %127[^+]+%127s %15s", vsn, fsn, mode) != 3) continue;
+        const SceGxmProgram *vs = (const SceGxmProgram *)osk_shader_blob(vsn, NULL);
+        const SceGxmProgram *fs = (const SceGxmProgram *)osk_shader_blob(fsn, NULL);
+        if (!vs || !fs) continue;
+        int sout = 0;
+        GLuint prog = pm_cache_load(vs, fs, !strcmp(mode, "strict"), &sout);
+        if (prog) {
+            glDeleteProgram(prog);
+            return 1;
+        }
+        return 0; /* first registered pair did not load: treat the cache as unusable */
+    }
+    return 0;
+}
+
+int osk_pm_shader_cache_present(void) { return pm_shader_cache_present(); }
+
+static u64 pm_hash_str(u64 h, const char *s)
+{
+    while (*s) {
+        h ^= (u8)*s++;
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
+static void pm_cache_path(const SceGxmProgram *vs, const SceGxmProgram *fs, int strict, char *out, size_t cap)
+{
+    u64 h = 1469598103934665603ull;
+    h = pm_hash_str(h, vs->name);
+    h = pm_hash_str(h, "+");
+    h = pm_hash_str(h, fs->name);
+    h = pm_hash_str(h, strict ? "+strict" : "+lax");
+    char key[512];
+    pm_renderer_key(key, sizeof key);
+    h = pm_hash_str(h, key);
+    snprintf(out, cap, "conf/shadercache/%016llx.bin", (unsigned long long)h);
+}
+
+static void pm_cache_save(GLuint prog, const SceGxmProgram *vs, const SceGxmProgram *fs, int strict)
+{
+    if (!pm_binary_api()) return;
+    /* some drivers reject a zero-size length query: grow a buffer until the binary fits */
+    GLsizei cap = 256 << 10, written = 0;
+    GLenum fmt = 0;
+    void *buf = NULL;
+    for (;;) {
+        free(buf);
+        buf = malloc((size_t)cap);
+        if (!buf) return;
+        written = 0;
+        fmt = 0;
+        s_getbin(prog, cap, &written, &fmt, buf);
+        if (written > 0 && written < cap) break;
+        if (written <= 0 || cap >= (16 << 20)) {
+            free(buf);
+            return;
+        }
+        cap *= 2;
+    }
+    mkdir("conf/shadercache", 0755);
+    char path[512];
+    pm_cache_path(vs, fs, strict, path, sizeof path);
+    FILE *f = fopen(path, "wb");
+    if (f) {
+        u32 hdr[2] = {(u32)fmt, (u32)written};
+        fwrite(hdr, 4, 2, f);
+        fwrite(buf, 1, (size_t)written, f);
+        fclose(f);
+    }
+    free(buf);
+    FILE *m = fopen("conf/shadercache/renderer.txt", "r");
+    if (!m) {
+        char key[512];
+        pm_renderer_key(key, sizeof key);
+        m = fopen("conf/shadercache/renderer.txt", "w");
+        if (m) {
+            fputs(key, m);
+            fclose(m);
+        }
+    } else {
+        fclose(m);
+    }
+}
+
+static GLuint pm_cache_load(const SceGxmProgram *vs, const SceGxmProgram *fs, int strict, int *strict_out)
+{
+    if (!pm_binary_api()) return 0;
+    char path[512];
+    pm_cache_path(vs, fs, strict, path, sizeof path);
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    u32 hdr[2] = {0, 0};
+    if (fread(hdr, 4, 2, f) != 2 || !hdr[1] || hdr[1] > 64u << 20) {
+        fclose(f);
+        remove(path);
+        return 0;
+    }
+    void *buf = malloc(hdr[1]);
+    size_t got = buf ? fread(buf, 1, hdr[1], f) : 0;
+    fclose(f);
+    if (!buf || got != hdr[1]) {
+        free(buf);
+        remove(path);
+        return 0;
+    }
+    GLuint prog = glCreateProgram();
+    if (!prog) {
+        free(buf);
+        return 0;
+    }
+    s_setbin(prog, (GLenum)hdr[0], (GLsizei)hdr[1], buf);
+    free(buf);
+    GLint ok = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+    if (!ok) { /* binary from another driver build: drop it and compile from source */
+        PM_LOGI("shader cache: rejected binary for %s+%s, recompiling", vs->name, fs->name);
+        glDeleteProgram(prog);
+        remove(path);
+        return 0;
+    }
+    *strict_out = strict;
+    return prog;
+}
+
 GLuint pm_shader_stage(const SceGxmProgram *p, int strict)
 {
     const int mode = strict ? 1 : 0;
@@ -326,6 +575,11 @@ GLuint pm_shader_stage(const SceGxmProgram *p, int strict)
         return 0;
     }
     ((SceGxmProgram *)p)->gl_shader[mode] = sh;
+    if (!s_precompiling) {
+        char line[192];
+        snprintf(line, sizeof line, "stage %s %s", p->name, strict ? "strict" : "lax");
+        pm_registry_note(line);
+    }
     return sh;
 }
 
@@ -366,12 +620,21 @@ void pm_precompile_stages(void (*progress)(int done, int total, void *user), voi
 {
     u32 n = 0;
     const OskShaderBlob *blobs = osk_shader_blobs(&n);
-    int failed = 0;
-    for (u32 i = 0; i < n; i++) {
-        const SceGxmProgram *p = (const SceGxmProgram *)blobs[i].data;
-        if (p && !pm_shader_stage(p, 0)) failed++;
-        if (progress) progress((int)i + 1, (int)n, user);
+    int failed = 0, done = 0;
+    s_precompiling = 1;
+    /* shaders registered from earlier sessions (actually used in gameplay) first, so the
+     * early part of the bar covers everything the player will really see */
+    for (int pass = 0; pass < 2; pass++) {
+        for (u32 i = 0; i < n; i++) {
+            const SceGxmProgram *p = (const SceGxmProgram *)blobs[i].data;
+            if (!p) continue;
+            const int wanted = pm_registry_wants_stage(blobs[i].name);
+            if ((pass == 0) != (wanted != 0)) continue;
+            if (!pm_shader_stage(p, 0)) failed++;
+            if (progress) progress(++done, (int)n, user);
+        }
     }
+    s_precompiling = 0;
     if (failed) PM_LOGI("shader precompile: %d/%u lax stages failed (strict fallback at draw)", failed, n);
 }
 
@@ -403,7 +666,16 @@ PmLinkedProgram *pm_link_program(const SceGxmProgram *vs, const SceGxmProgram *f
             l->vs = vs;
             l->fs = fs;
             for (u32 k = 0; k < PM_MAX_PARAMS; k++) l->vdef_loc[k] = l->fdef_loc[k] = -1;
-            if (!pm_shader_strict_only()) {
+            { /* program binary cache (same GPU/driver only, keyed in the file name) */
+                int cstrict = 0;
+                GLuint cprog = pm_cache_load(vs, fs, pm_shader_strict_only() ? 1 : 0, &cstrict);
+                if (!cprog && !pm_shader_strict_only()) cprog = pm_cache_load(vs, fs, 1, &cstrict);
+                if (cprog) {
+                    l->gl_prog = cprog;
+                    l->strict = (u8)cstrict;
+                }
+            }
+            if (!l->gl_prog && !pm_shader_strict_only()) {
                 int need = 0;
                 if (!vs->gl_shader[0] && !vs->compile_failed[0] && pm_compile_enqueue(vs, 0)) need = 1;
                 if (!fs->gl_shader[0] && !fs->compile_failed[0] && pm_compile_enqueue(fs, 0)) need = 1;
@@ -441,6 +713,7 @@ PmLinkedProgram *pm_link_program(const SceGxmProgram *vs, const SceGxmProgram *f
                 }
                 l->gl_prog = prog;
                 l->strict = (u8)strict;
+                pm_cache_save(prog, vs, fs, strict);
             }
             if (!l->gl_prog) {
                 l->failed = 1;
@@ -473,6 +746,11 @@ PmLinkedProgram *pm_link_program(const SceGxmProgram *vs, const SceGxmProgram *f
                 }
             }
             glUseProgram(0);
+            if (!s_precompiling) {
+                char line[256];
+                snprintf(line, sizeof line, "pair %s+%s %s", vs->name, fs->name, l->strict ? "strict" : "lax");
+                pm_registry_note(line);
+            }
             }
             s_link_tab[i] = l;
             return l;

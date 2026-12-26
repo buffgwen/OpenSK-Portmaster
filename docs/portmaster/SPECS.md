@@ -319,9 +319,18 @@ vs Panfrost):
    goes through an async queue pumped 2 per frame between passes (`pm_begin_frame`): draws for
    that pair are skipped for a frame or two instead of stalling, and if more than 8 stages pile
    up the draw compiles synchronously again rather than cascading holes. Links stay lazy (they
-   are an order of magnitude cheaper than compiles and spread over first uses). A disk
-   shader-binary cache is **not** planned (keys would have to include
-   vendor/renderer/version and the failure modes outweigh the gain).
+   are an order of magnitude cheaper than compiles and spread over first uses). The progress
+   bar carries a text label ("PRECOMPILING SHADERS nn% (done/total)") drawn with a small
+   built-in bitmap font, since no engine assets exist yet at that point of startup.
+   Shaders/pairs compiled or linked in gameplay are registered in
+   `conf/shader_registry.txt` (deduped across sessions): the next session's precompile does
+   registered stages first, and successfully linked programs are saved as GL program binaries
+   in `conf/shadercache/` keyed by pair+mode+renderer/version/vendor. The startup precompile
+   is only skipped when a probe load of a registered pair's binary actually succeeds this
+   session (program-binary support is buggy on several drivers: desktop NVIDIA saves fine but
+   rejects its own binaries on reload, which the probe catches and falls back to compiling;
+   rejected files are deleted). Cache keys include the exact GL renderer/version/vendor
+   strings, so a card moved between devices simply misses and recompiles.
 5. ES 3.1: done (see Context above); half-linear and texture LOD bias are core there, and the
    capability detection still covers plain 3.0 contexts.
 6. No renderer-name branching: adaptations key off queried capabilities

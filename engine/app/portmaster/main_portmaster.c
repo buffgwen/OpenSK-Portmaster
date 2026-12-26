@@ -1588,7 +1588,49 @@ static void autoui_frame(OskInput *in, f32 dt) {
 static int s_rt_want = 0; /* PortMaster: single-threaded GL context */
 
 /* Startup shader precompile progress (S-012): a plain scissored-clear bar on the window,
- * drawn before the engine (and its UI) exists; throttled to percent changes. */
+ * drawn before the engine (and its UI) exists; throttled to percent changes. The label above
+ * the bar is drawn with a tiny built-in 5x7 bitmap font (scissored clears per pixel: no font
+ * assets or shader programs needed at this point of startup). */
+static const unsigned char *pm_glyph(char c, unsigned char rows[7])
+{
+    static const unsigned char blank[7] = {0};
+    memset(rows, 0, 7);
+    const char *g = NULL;
+    switch (c) {
+    case 'A': g = "\x0E\x11\x11\x1F\x11\x11\x11"; break;
+    case 'C': g = "\x0E\x11\x10\x10\x10\x11\x0E"; break;
+    case 'D': g = "\x1C\x12\x11\x11\x11\x12\x1C"; break;
+    case 'E': g = "\x1F\x10\x10\x1E\x10\x10\x1F"; break;
+    case 'G': g = "\x0E\x11\x10\x17\x11\x11\x0F"; break;
+    case 'H': g = "\x11\x11\x11\x1F\x11\x11\x11"; break;
+    case 'I': g = "\x0E\x04\x04\x04\x04\x04\x0E"; break;
+    case 'L': g = "\x10\x10\x10\x10\x10\x10\x1F"; break;
+    case 'M': g = "\x11\x1B\x15\x15\x11\x11\x11"; break;
+    case 'N': g = "\x11\x19\x15\x13\x11\x11\x11"; break;
+    case 'O': g = "\x0E\x11\x11\x11\x11\x11\x0E"; break;
+    case 'P': g = "\x1E\x11\x11\x1E\x10\x10\x10"; break;
+    case 'R': g = "\x1E\x11\x11\x1E\x14\x12\x11"; break;
+    case 'S': g = "\x0F\x10\x10\x0E\x01\x01\x1E"; break;
+    case '0': g = "\x0E\x11\x13\x15\x19\x11\x0E"; break;
+    case '1': g = "\x04\x0C\x04\x04\x04\x04\x0E"; break;
+    case '2': g = "\x0E\x11\x01\x06\x08\x10\x1F"; break;
+    case '3': g = "\x1F\x02\x04\x02\x01\x11\x0E"; break;
+    case '4': g = "\x02\x06\x0A\x12\x1F\x02\x02"; break;
+    case '5': g = "\x1F\x10\x1E\x01\x01\x11\x0E"; break;
+    case '6': g = "\x06\x08\x10\x1E\x11\x11\x0E"; break;
+    case '7': g = "\x1F\x01\x02\x04\x08\x08\x08"; break;
+    case '8': g = "\x0E\x11\x11\x0E\x11\x11\x0E"; break;
+    case '9': g = "\x0E\x11\x11\x0F\x01\x02\x0C"; break;
+    case '%': g = "\x19\x1A\x02\x04\x08\x0B\x13"; break;
+    case '(': g = "\x02\x04\x08\x08\x08\x04\x02"; break;
+    case ')': g = "\x08\x04\x02\x02\x02\x04\x08"; break;
+    case '/': g = "\x01\x02\x02\x04\x08\x08\x10"; break;
+    default: return blank;
+    }
+    memcpy(rows, g, 7);
+    return rows;
+}
+
 static void shader_progress(int done, int total, void *user)
 {
     (void)user;
@@ -1616,6 +1658,23 @@ static void shader_progress(int done, int total, void *user)
         glScissor(bx, by, fw, bh);
         glClearColor(0.20f, 0.60f, 0.90f, 1.f);
         glClear(GL_COLOR_BUFFER_BIT);
+    }
+    /* label above the bar: "PRECOMPILING SHADERS nn% (done/total)" */
+    char text[64];
+    snprintf(text, sizeof text, "PRECOMPILING SHADERS %d%% (%d/%d)", pct, done, total);
+    const int scale = 3, adv = 6 * scale, th = 7 * scale;
+    const int tw = (int)strlen(text) * adv - scale;
+    const int tx0 = (dw - tw) / 2, ty_top = by + bh + 12 + th; /* GL y of the glyph top row */
+    glClearColor(0.92f, 0.94f, 0.97f, 1.f);
+    for (int ci = 0; text[ci]; ci++) {
+        unsigned char rows[7];
+        pm_glyph(text[ci], rows);
+        for (int r = 0; r < 7; r++)
+            for (int c = 0; c < 5; c++)
+                if (rows[r] & (0x10u >> c)) {
+                    glScissor(tx0 + ci * adv + c * scale, ty_top - (r + 1) * scale, scale, scale);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                }
     }
     glDisable(GL_SCISSOR_TEST);
     osk_pm_video_swap();
@@ -1668,9 +1727,13 @@ int main(void) {
         return 1;
     }
     if (!getenv("OSK_PM_SKIP_PRECOMPILE")) { /* startup shader compile with progress (S-012) */
-        const u64 t0 = osk_time_us();
-        osk_pm_precompile_shaders(shader_progress, NULL);
-        OSK_LOGI("shaders: precompiled in %.1f s", (double)(osk_time_us() - t0) / 1e6);
+        if (osk_pm_shader_cache_present()) {
+            OSK_LOGI("shaders: program binary cache present, skipping precompile (misses compile async in game)");
+        } else {
+            const u64 t0 = osk_time_us();
+            osk_pm_precompile_shaders(shader_progress, NULL);
+            OSK_LOGI("shaders: precompiled in %.1f s", (double)(osk_time_us() - t0) / 1e6);
+        }
     }
     static OskQuality Q;
     s_pm_q = &Q;

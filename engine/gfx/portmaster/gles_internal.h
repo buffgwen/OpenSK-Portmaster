@@ -64,6 +64,8 @@ GLuint pm_shader_stage(const SceGxmProgram *p, int strict);
 void pm_precompile_stages(void (*progress)(int done, int total, void *user), void *user);
 /* Compile up to `budget` queued stages (called once per frame from pm_begin_frame). */
 void pm_compile_pump(int budget);
+/* True when a program-binary cache for this exact GPU/driver exists (conf/shadercache). */
+int pm_shader_cache_present(void);
 
 /* half float conversion for f16 default uniforms */
 f32 pm_half_to_float(u16 h);
