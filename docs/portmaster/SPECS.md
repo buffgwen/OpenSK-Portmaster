@@ -13,6 +13,7 @@ Status values: `done`, `in progress`, `pending`, `blocked`.
 | S-004 | HUD | HUD switches between 4:3 and 16:9 based on resolution | in progress |
 | S-011 | Maintenance | Keep upstream (j-w-i/OpenSK-Vita) updates mergeable | in progress |
 | S-012 | Renderer | Shader generation and adaptation across two GPUs | in progress |
+| S-013 | Performance | Mali-G31 (Bifrost TBR) and 1 GB / microSD device constraints | in progress |
 | S-005 | Performance | Configurable frame target below 60 FPS | in progress |
 | S-006 | Performance | Configurable draw distance | in progress |
 | S-007 | Settings | General settings and control remapping | in progress |
@@ -326,3 +327,40 @@ vs Panfrost):
 Acceptance: on each of the two devices, the log shows zero GLSL compile/link failures during a
 loading + gameplay run, shadow maps render (half-linear path), and frame times are measured with
 the quality knobs from S-005/S-006.
+
+## S-013 — Mali-G31 (Bifrost TBR) and 1 GB / microSD constraints
+
+Target devices can be as small as a Mali-G31 (first-gen Bifrost, tile-based rendering with 16x16
+tiles, single/dual pixel-quads at ~650 MHz) with 1 GB of DDR4 shared between CPU and GPU
+(~700 MB typically free for the game) and game data on microSD.
+
+Implications and adjustments:
+
+- Bandwidth/latency dominate: external DRAM traffic is the scarce resource. Keep render passes
+  long and avoid mid-pass stalls. Already true in the engine (scene = pass, pooled draws), and
+  the governor/LOD/occlusion systems from the Vita tuning carry over.
+  - Done: display color readback is asynchronous double-buffered PBO readback harvested at the
+    next EndScene, instead of a synchronous full-frame `glReadPixels` at every EndScene with a
+    sync object. The CPU consumers (eye-adaptation luma points, menu backdrop grab) tolerate
+    the one-frame latency. Depth readback stays synchronous but only runs under `force_store`
+    (backdrop/debug), never per frame.
+  - Done: present clears only the letterbox bands (scissored) instead of the whole scanout
+    surface, and nothing when the picture fills the window.
+  - `sceGxmFinish` maps to `glFinish` but the engine only calls it at shutdown and on shadow
+    quality changes, never per frame: keep it that way.
+- AFBC/ASTC: the G31 driver handles AFBC opportunistically for framebuffers; intermediate
+  FBO/resolve traffic is still minimized by the readback change above. ASTC transcoding of the
+  BC source textures is **not** planned (encode cost per texture at load time on shared CPU);
+  expect the CPU BC decode path (see S-002) on Bifrost parts without S3TC/RGTC, at 4 bytes per
+  texel in DRAM, which the 640x480 default resolution and m2 profile budget for.
+- Memory (~700 MB shared): engine pools were sized for Vita-class memory and stay the budget;
+  the shim adds GL-side copies (textures, render targets, shader objects, 2x1.2 MB readback
+  PBOs at 640x480). Watch total RSS on device; texture eviction already flows through
+  `pm_memory_freed` when the engine releases pool memory. If RSS pressure shows up, the first
+  knobs are render resolution and shadow quality (S-003/S-007), not cache hacks.
+- microSD: converted data (~6.5 GB) streams from the card; the engine's pak streaming/coalescing
+  applies unchanged. Texture uploads happen lazily on first bind on the render thread; if
+  first-draw hitches show up on device, move uploads into the load step (still render thread,
+  between frames) instead of adding threads.
+- Measurement before guessing: Mali counter tooling (Streamline perf counters) on the real
+  device decides further optimizations; desktop GLES numbers here are only sanity checks.

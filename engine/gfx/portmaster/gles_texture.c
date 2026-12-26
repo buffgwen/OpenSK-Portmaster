@@ -713,6 +713,10 @@ struct PmSurface {
     u8 layout; /* 0 swizzled, 1 linear, 2 tiled */
     int int_kind; /* 0 RGBA8, 1 RG16F, 2 RGBA16F, 3 RGBA8 fallback half */
     GLuint tex, fbo, depth_rb;
+    GLuint pbo[2];            /* async color readback (display surfaces), harvested next EndScene */
+    int pbo_ready_idx;        /* pbo holding a finished frame to copy out, -1 = none */
+    int pbo_next;             /* pbo to write this frame */
+    u32 pbo_w, pbo_h, pbo_stride;
 };
 static PmSurface *s_surfaces;
 
@@ -947,13 +951,58 @@ void pm_surface_begin_scene(PmSurface *s, const SceGxmColorSurface *cs, const Sc
 void pm_surface_readback_color(PmSurface *s, const SceGxmColorSurface *cs)
 {
     if (!s || !cs || !cs->data || cs->format != SCE_GXM_COLOR_FORMAT_A8B8G8R8) return;
+    const u32 bytes = cs->stride * cs->height * 4u;
+    if (!s->pbo[0] && !s->pbo[1]) {
+        s->pbo_ready_idx = -1;
+        glGenBuffers(2, s->pbo);
+    }
+    if (s->pbo[0] && s->pbo[1]) {
+        /* Harvest last frame's pixels first (the GPU has had a frame to finish them, so this
+         * map does not stall the pipeline the way a synchronous readback at EndScene does --
+         * on tile-based GPUs that readback also forces an early tile flush every frame).
+         * The CPU consumers (eye-adaptation luma, backdrop) tolerate one frame of latency. */
+        if (s->pbo_ready_idx >= 0) {
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, s->pbo[s->pbo_ready_idx]);
+            void *m = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)s->pbo_stride * s->pbo_h * 4u, GL_MAP_READ_BIT);
+            if (m) {
+                if (s->pbo_stride == cs->stride && s->pbo_w == cs->width && s->pbo_h == cs->height) {
+                    memcpy(cs->data, m, bytes);
+                } else {
+                    u32 rows = s->pbo_h < cs->height ? s->pbo_h : cs->height;
+                    u32 cols = s->pbo_w < cs->width ? s->pbo_w : cs->width;
+                    for (u32 y = 0; y < rows; y++)
+                        memcpy((u8 *)cs->data + (size_t)y * cs->stride * 4u, (const u8 *)m + (size_t)y * s->pbo_stride * 4u, (size_t)cols * 4u);
+                }
+            }
+            glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            s->pbo_ready_idx = -1;
+        }
+        const int cur = s->pbo_next;
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, s->pbo[cur]);
+        glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)bytes, NULL, GL_STREAM_READ);
+        glBindFramebuffer(GL_FRAMEBUFFER, s->fbo);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glPixelStorei(GL_PACK_ROW_LENGTH, (GLint)cs->stride);
+        glReadPixels(0, 0, (GLsizei)cs->width, (GLsizei)cs->height, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        s->pbo_ready_idx = cur;
+        s->pbo_next ^= 1;
+        s->pbo_w = cs->width;
+        s->pbo_h = cs->height;
+        s->pbo_stride = cs->stride;
+        pm_mem_written(cs->data, bytes);
+        return;
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, s->fbo);
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glPixelStorei(GL_PACK_ROW_LENGTH, (GLint)cs->stride);
     glReadPixels(0, 0, (GLsizei)cs->width, (GLsizei)cs->height, GL_RGBA, GL_UNSIGNED_BYTE, cs->data);
     glPixelStorei(GL_PACK_ROW_LENGTH, 0);
-    pm_mem_written(cs->data, cs->stride * cs->height * 4u);
+    pm_mem_written(cs->data, bytes);
 }
 
 void pm_surface_readback_depth(PmSurface *s, const SceGxmColorSurface *cs, const SceGxmDepthStencilSurface *ds)
@@ -1184,6 +1233,7 @@ void pm_memory_freed(const void *ptr, u32 size)
             if (s->tex) glDeleteTextures(1, &s->tex);
             if (s->fbo) glDeleteFramebuffers(1, &s->fbo);
             if (s->depth_rb) glDeleteRenderbuffers(1, &s->depth_rb);
+            if (s->pbo[0] || s->pbo[1]) glDeleteBuffers(2, s->pbo);
             *ps = s->next;
             free(s);
         } else {
@@ -1360,7 +1410,23 @@ void pm_present_surface(const void *address, int w, int h, int pitch_pixels, int
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_FALSE);
     glClearColor(0.f, 0.f, 0.f, 1.f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    /* clear only the letterbox bands (on tile-based GPUs a full-window clear is a full extra
+     * write of the scanout surface every frame); nothing to clear when the picture fills it */
+    if (vx > 0) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(0, 0, vx, dh);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glScissor(vx + vw, 0, dw - vx - vw, dh);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
+    } else if (vy > 0) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(0, 0, dw, vy);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glScissor(0, vy + vh, dw, dh - vy - vh);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
+    }
     glViewport(vx, vy, vw, vh);
     glUseProgram(s_pres.prog);
     glBindVertexArray(s_pres.vao);
@@ -1402,6 +1468,7 @@ void pm_gl_shutdown(void)
         if (s->tex) glDeleteTextures(1, &s->tex);
         if (s->fbo) glDeleteFramebuffers(1, &s->fbo);
         if (s->depth_rb) glDeleteRenderbuffers(1, &s->depth_rb);
+        if (s->pbo[0] || s->pbo[1]) glDeleteBuffers(2, s->pbo);
         free(s);
     }
     for (int i = 0; i < s_nsamplers; i++)
