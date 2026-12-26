@@ -414,6 +414,16 @@ Implications and adjustments:
   budget above must hold with zram absent.
 - Measurement before guessing: Mali counter tooling (Streamline perf counters) on the real
   device decides further optimizations; desktop GLES numbers here are only sanity checks.
+- OpenGL vendor independence: the engine queries capabilities (version/extensions), does not
+  key behavior off the GL vendor name, and the host rig can run the GLES path against Mesa
+  instead of the NVIDIA blob by forcing the GLX vendor (`__GLX_VENDOR_LIBRARY_NAME=mesa`)
+  and software DRI (`LIBGL_ALWAYS_SOFTWARE=1`). With Mesa 26.3 the engine's ES context is
+  created (ES 3.2 reported by Mesa; renderer `llvmpipe (LLVM ...)` with software forcing,
+  or `zink Vulkan 1.4(...)` on this host without it). The synthetic GL tests (tile, BC,
+  depth readback, async readback, program-binary cache, blit-vs-quad) pass under Mesa
+  (llvmpipe), i.e. no NVIDIA-only GL usage was found. Panfrost DRI is present in the system
+  (`/usr/lib/dri/panfrost_dri.so`); it cannot be exercised on this host (no Mali GPU), so
+  Panfrost-specific validation stays on-device.
 
 ## S-014 — Vulkan backend detection (PanVK/mesa, max API 1.3)
 
