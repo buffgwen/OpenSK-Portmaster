@@ -127,11 +127,25 @@ OpenSK-Vita ported to PortMaster:
 - **Recommendation**: test on nuubOS or a Wayland compositor with Mesa (e.g.,
   Weston + Mesa on a Linux PC) before deploying to nuubOS.
 
-### 4.12 No native GLES on Wayland testing
+### 4.12 Multi-backend support (Wayland + KMS/DRM + X11 + offscreen)
+- The port now supports multiple SDL2 video backends without code changes:
+  - **Wayland**: `SDL_VIDEODRIVER=wayland` (nuubOS, labwc)
+  - **KMS/DRM**: `SDL_VIDEODRIVER=kmsdrm` (headless OSes without desktop)
+  - **X11**: `SDL_VIDEODRIVER=x11` (desktop Linux)
+  - **Offscreen**: `SDL_VIDEODRIVER=offscreen` (headless testing/CI)
+- `SDL_GL_SetSwapInterval(0)` falls back to 1 (vsync) if immediate swap is not
+  supported by the backend.
+- The port does not set `SDL_VIDEODRIVER` itself; it relies on the OS environment.
+- nuubOS sets `SDL_VIDEODRIVER="wayland"` via mod_nuubOS.txt.
+- Most handheld OSes (without desktop) set `SDL_VIDEODRIVER=kmsdrm` or leave it
+  unset (SDL2 auto-detects).
+
+### 4.13 No native GLES on Wayland testing with Mesa Panfrost
 - Our port uses `SDL_WINDOW_OPENGL` with `SDL_GL_CONTEXT_PROFILE_ES`. On Wayland,
-  SDL2 uses EGL. Need to verify this works with Mesa Panfrost.
-- **Recommendation**: test on a Wayland compositor with Mesa (e.g., Weston + Mesa
-  on a Linux PC).
+  SDL2 uses EGL. Verified with NVIDIA driver on kwin_wayland. Need to verify
+  with Mesa Panfrost on nuubOS.
+- **Recommendation**: test on nuubOS or a Wayland compositor with Mesa (e.g.,
+  Weston + Mesa on a Linux PC).
 
 ### 4.13 GL shim preloaded
 - The GL shim (`libgl_nuubos_shim.so`) is preloaded for ALL ports. It only
@@ -154,41 +168,61 @@ OpenSK-Vita ported to PortMaster:
   size only affects present (letterbox). If scaled, letterbox might be off.
 - **Recommendation**: test and adjust.
 
-## 5. Recommended changes to our port for nuubOS
+## 5. Multi-backend support (Wayland + KMS/DRM + X11 + offscreen)
 
-1. **Test on Wayland**: Run the port with `SDL_VIDEODRIVER=wayland` on a Linux PC
-   with Mesa (e.g., Weston compositor) before deploying to nuubOS.
+The port now supports multiple SDL2 video backends without code changes:
 
-2. **Set `OSK_PM_SKIP_PRECOMPILE=1`**: In the nuubOS launcher or document it for
+| Backend | Env var | Use case |
+|---|---|---|
+| Wayland | `SDL_VIDEODRIVER=wayland` | nuubOS (labwc), Wayland compositors |
+| KMS/DRM | `SDL_VIDEODRIVER=kmsdrm` | Headless OSes without desktop (most handheld OSes) |
+| X11 | `SDL_VIDEODRIVER=x11` | Desktop Linux |
+| Offscreen | `SDL_VIDEODRIVER=offscreen` | Headless testing/CI |
+
+- `SDL_GL_SetSwapInterval(0)` falls back to 1 (vsync) if immediate swap is not
+  supported by the backend.
+- The port does not set `SDL_VIDEODRIVER` itself; it relies on the OS environment.
+- nuubOS sets `SDL_VIDEODRIVER="wayland"` via mod_nuubOS.txt.
+- Most handheld OSes (without desktop) set `SDL_VIDEODRIVER=kmsdrm` or leave it
+  unset (SDL2 auto-detects).
+
+## 6. Recommended changes to our port for nuubOS
+
+1. **Set `OSK_PM_SKIP_PRECOMPILE=1`**: In the nuubOS launcher or document it for
    users, to avoid long startup times on Mali-G31.
 
-3. **Consider removing gptokeyb2**: Our port natively supports gamepads (SDL2
+2. **Consider removing gptokeyb2**: Our port natively supports gamepads (SDL2
    input). gptokeyb2 might cause double input on nuubOS. But removing it would
    break other CFWs. Consider making it conditional.
 
-4. **Adjust `SDL_GL_SetSwapInterval`**: On Wayland, if immediate swap is not
-   supported, fall back to vsync (1) instead of 0.
+3. **Document storage requirement**: ~6.5GB of converted data on SD card.
 
-5. **Document storage requirement**: ~6.5GB of converted data on SD card.
+4. **Document memory requirement**: ~700MB shared; enable zram on low-RAM devices.
 
-6. **Document memory requirement**: ~700MB shared; enable zram on low-RAM devices.
-
-7. **Document resolution support**: 640×480 (default), 800×600, 960×544, etc.
+5. **Document resolution support**: 640×480 (default), 800×600, 960×544, etc.
    nuubOS panels: 640×480, 720×480, 720×720.
 
-8. **Document aspect ratio support**: 4:3 (default), 16:9, stretch.
+6. **Document aspect ratio support**: 4:3 (default), 16:9, stretch.
 
-9. **Document FPS target**: Configurable via settings. Default 60 FPS.
+7. **Document FPS target**: Configurable via settings. Default 60 FPS.
 
-10. **Document draw distance**: Configurable via settings.
+8. **Document draw distance**: Configurable via settings.
 
-11. **Document shadow quality**: Configurable via settings.
+9. **Document shadow quality**: Configurable via settings.
 
-## 6. nuubOS-specific things to verify
+10. **Document control remapping**: Configurable via settings.
 
-- [ ] SDL2 on Wayland creates ES 3.1 context successfully.
-- [ ] `SDL_GL_SetSwapInterval(0)` works or falls back gracefully.
-- [ ] `SDL_ShowCursor(SDL_DISABLE)` works.
+11. **Document settings UI**: Fallback path available.
+
+12. **Document HUD aspect switching**: 4:3/16:9 based on resolution.
+
+13. **Document PortMaster packaging**: port.json v4, gameinfo.xml, etc.
+
+## 7. nuubOS-specific things to verify
+
+- [ ] SDL2 on Wayland creates ES 3.1 context successfully on nuubOS (Panfrost).
+- [ ] `SDL_GL_SetSwapInterval(0)` works or falls back gracefully on Wayland.
+- [ ] `SDL_ShowCursor(SDL_DISABLE)` works on Wayland.
 - [ ] `SDL_GL_GetDrawableSize` returns correct dimensions (no scaling issues).
 - [ ] `SDL_GL_SwapWindow` works (presents correctly).
 - [ ] gptokeyb2 doesn't interfere with SDL2 gamepad input.
@@ -206,14 +240,22 @@ OpenSK-Vita ported to PortMaster:
 - [ ] Settings UI works (fallback path).
 - [ ] HUD switches between 4:3 and 16:9 based on resolution.
 - [ ] Port launches and runs on nuubOS.
+- [ ] KMS/DRM backend works (for headless OSes without desktop).
 
-## 7. Files to modify for nuubOS compatibility
+## 8. Files to modify for nuubOS compatibility
 
-1. `engine/platform/host/platform_host.c`: Add Wayland-specific handling for
-   `SDL_GL_SetSwapInterval(0)` (fall back to 1 if not supported).
+1. `engine/platform/host/platform_host.c`: Multi-backend support added
+   (`SDL_GL_SetSwapInterval(0)` falls back to 1 if not supported).
 2. `packaging/portmaster/OpenSK.sh`: Add `OSK_PM_SKIP_PRECOMPILE=1` for nuubOS
    (or document it). Consider making gptokeyb2 conditional.
 3. `docs/nuubos-compat.md`: This document.
+
+## 9. Contact / references
+
+- nuubOS repo: /home/christian/dev/nuubOS
+- nuubOS docs: docs/dev/gl-shim.md, docs/dev/platform.md, docs/dev/external-apps.md
+- OpenSK port: /home/christian/dev/OpenSK-Portmaster
+- PortMaster reference: portmaster-ai-complete-reference.md
 
 ## 8. Contact / references
 

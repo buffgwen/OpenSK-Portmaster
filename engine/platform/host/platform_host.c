@@ -84,7 +84,12 @@ int osk_pm_video_init(void)
         return -1;
     }
     SDL_GL_MakeCurrent(s_win, s_glctx);
-    SDL_GL_SetSwapInterval(0);
+    /* Immediate swap (no vsync) is not supported on all backends (Wayland,
+     * KMS/DRM). Fall back to vsync (1) if 0 fails. */
+    if (SDL_GL_SetSwapInterval(0) != 0) {
+        SDL_GL_SetSwapInterval(1);
+    }
+    OSK_LOGI("video: backend=%s", SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "(null)");
     SDL_ShowCursor(SDL_DISABLE);
     return 0;
 }
