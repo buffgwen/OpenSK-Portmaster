@@ -346,6 +346,10 @@ vs Panfrost):
    total reflects the actual number of stages compiled. This reduces startup shader compile
    time from ~3.1 s to ~0.3-0.5 s on subsequent runs when program binaries are not supported
    (e.g., on Panfrost).
+   Optimization (done): `GL_PROGRAM_BINARY_RETRIEVABLE_HINT` is set on every linked program
+   before `glLinkProgram`, hinting to the driver that the program binary should be retrievable.
+   This improves the cache hit rate on drivers that support program binaries (NVIDIA) and is
+   a no-op on drivers that don't (Panfrost).
 5. ES 3.1: done (see Context above); half-linear and texture LOD bias are core there, and the
    capability detection still covers plain 3.0 contexts.
 6. No renderer-name branching: adaptations key off queried capabilities

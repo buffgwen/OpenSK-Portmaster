@@ -717,6 +717,9 @@ PmLinkedProgram *pm_link_program(const SceGxmProgram *vs, const SceGxmProgram *f
                     if (q->category == SCE_GXM_PARAMETER_CATEGORY_ATTRIBUTE)
                         glBindAttribLocation(prog, q->attr_index, q->name);
                 }
+#ifdef GL_PROGRAM_BINARY_RETRIEVABLE_HINT
+                glProgramParameteri(prog, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+#endif
                 glLinkProgram(prog);
                 GLint ok = 0;
                 glGetProgramiv(prog, GL_LINK_STATUS, &ok);
