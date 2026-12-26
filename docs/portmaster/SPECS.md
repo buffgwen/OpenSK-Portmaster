@@ -185,6 +185,15 @@ Implementation notes:
 - The `conf/opensk.cfg` parser/defaults/save round-trip and the internal aspect derivation
   (fixed aspect overrides render aspect; stretch follows render) are covered by
   `tests/portmaster_config_test.c`.
+- In-game access: the fallback settings list gains PortMaster rows (Resolution, Aspect, FPS
+  Target, Draw Distance, Shadows) after Back; every change fires the normal options-changed
+  path, whose PortMaster hook writes `conf/opensk.cfg` and applies live: render size via
+  `osk_gfx_set_render_size`, internal aspect via `OskAppOptions.aspect` + UI canvas resize,
+  draw distance via the now re-applicable (ratio-based) `osk_quality_apply_drawdist`, FPS via
+  vblank interval + platform cap, shadows via the existing switch. Limitation: with the SWF
+  menu art present, settings are drawn by the SWF-chrome path whose anchors only cover the
+  original rows, so the PortMaster rows are visible in the fallback list (no menu art); the
+  SWF settings page itself is unchanged.
 - In-game PortMaster options menu (or equivalent accessible settings path) should let the user
   adjust resolution, aspect, FPS target, draw distance, shadows and controls.
 

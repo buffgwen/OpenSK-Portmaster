@@ -18511,6 +18511,8 @@ void osk_app_apply_options(const OskAppOptions *o) {
         A.settings.fov_1st_4_3 = o->fov > 0.f ? 0.f : own[1];
         fov = o->fov;
     }
+    if (o->aspect > 0.05f) A.settings.aspect = o->aspect; /* PortMaster live aspect switch */
+    if (o->drawdist > 0.f) osk_quality_apply_drawdist(&A.quality, o->drawdist); /* idempotent by ratio */
     const int d = o->difficulty < 0 ? 0 : o->difficulty > 5 ? 5 : o->difficulty;
     s_difficulty = d;
     if (CB.ok) osk_combat_set_difficulty(d, &CB.gmst); /* fDiffMultHPByPC*, fDiffMultHPToPC* (else combat_init) */

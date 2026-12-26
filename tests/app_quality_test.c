@@ -10,6 +10,7 @@
 #include "world/world.h"
 
 static int feq(f32 a, f32 b) { return fabsf(a - b) < 1e-4f; }
+static int feqr(f32 a, f32 b) { return fabsf(a - b) <= 1e-3f * (fabsf(b) > 1.f ? fabsf(b) : 1.f); } /* re-apply chains accumulate float error */
 
 int main(void) {
     OskQuality q;
@@ -83,6 +84,27 @@ int main(void) {
     CHECK(feq(q10.lod_obj_radius_cells, 180.f) && feq(q10.tree_far_cells, 200.f) && feq(q10.ptc_radius, 38000.f));
     CHECK(feq(q10.actor_far_cull_px, 9.f) && feq(q10.actor_spawn_radius, 22500.f) && feq(q10.grass_radius, 2160.f));
     CHECK(q10.render_w == 960 && q10.render_h == 544 && q10.vblank_interval == 1); /* never lowers res or 60fps */
+    /* re-applying draw distance scales by ratio (live settings changes): 2 -> 1.5 == fresh 1.5, 1.5 -> 1 == fresh 1
+     * (staying below the z_far cap, which by nature does not scale back up) */
+    {
+        OskQuality q2, q3;
+        osk_quality_preset(&q2, OSK_QUALITY_M3);
+        osk_quality_apply_drawdist(&q2, 1.5f);
+        osk_quality_preset(&q3, OSK_QUALITY_M3);
+        osk_quality_apply_drawdist(&q3, 2.f);
+        osk_quality_apply_drawdist(&q3, 1.5f);
+        CHECK(feqr(q3.drawdist_mult, 1.5f) && feqr(q3.z_far, q2.z_far) && feqr(q3.lod_radius_cells, q2.lod_radius_cells) &&
+              feqr(q3.lod_obj_radius_cells, q2.lod_obj_radius_cells) && feqr(q3.tree_far_cells, q2.tree_far_cells) &&
+              feqr(q3.fade_range_mult, q2.fade_range_mult) && feqr(q3.min_screen_px, q2.min_screen_px) &&
+              feqr(q3.actor_far_cull_px, q2.actor_far_cull_px) && feqr(q3.actor_spawn_radius, q2.actor_spawn_radius) &&
+              feqr(q3.grass_radius, q2.grass_radius) && feqr(q3.ptc_radius, q2.ptc_radius));
+        osk_quality_apply_drawdist(&q3, 1.f);
+        CHECK(feqr(q3.drawdist_mult, 1.f) && feqr(q3.z_far, q1.z_far) && feqr(q3.lod_radius_cells, q1.lod_radius_cells) &&
+              feqr(q3.lod_obj_radius_cells, q1.lod_obj_radius_cells) && feqr(q3.tree_far_cells, q1.tree_far_cells) &&
+              feqr(q3.fade_range_mult, q1.fade_range_mult) && feqr(q3.min_screen_px, q1.min_screen_px) &&
+              feqr(q3.actor_far_cull_px, q1.actor_far_cull_px) && feqr(q3.actor_spawn_radius, q1.actor_spawn_radius) &&
+              feqr(q3.grass_radius, q1.grass_radius) && feqr(q3.ptc_radius, q1.ptc_radius));
+    }
     printf("test_app_quality: ok\n");
     return 0;
 }

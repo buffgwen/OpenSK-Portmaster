@@ -690,10 +690,17 @@ static void apply_settings(void) {
             osk_pm_config_apply_quality(pm, &tmp);
             s_pm_q->vblank_interval = tmp.vblank_interval, s_pm_q->pacing = tmp.pacing;
             s_pm_q->frame_dt = tmp.frame_dt, s_pm_q->frame_budget_ms = tmp.frame_budget_ms;
+            s_pm_q->render_w = rw, s_pm_q->render_h = rh;
             osk_gfx_set_vblank_interval(tmp.vblank_interval);
             osk_pm_set_fps_cap(tmp.vblank_interval == 0 ? (int)pm->fps : 0);
         }
-        OSK_LOGI("cfg: settings applied (resolution/aspect/draw distance take full effect on restart)");
+        osk_gfx_set_render_size(rw, rh); /* live: applied at the next frame begin */
+        {
+            const f32 asp = osk_pm_config_internal_aspect(pm);
+            osk_ui_set_screen_size(960.f, roundf(960.f / asp));
+        }
+        OSK_LOGI("cfg: settings applied live (%ux%u, fps %u, draw x%.1f)", (unsigned)rw, (unsigned)rh, (unsigned)pm->fps,
+                 (double)pm->draw_distance);
     }
     OskAppOptions o = {.timescale = st->timescale, .invert_y = st->invert_y, .music_volume = st->music_volume, .effects_volume = st->effects_volume,
                        .voice_volume = st->voice_volume, .master_volume = file_present("gamedata/mute.txt") ? 0.f : st->master_volume, .look = st->look, .hud_opacity = st->hud_opacity,
@@ -702,7 +709,9 @@ static void apply_settings(void) {
                        .autosave_rest = st->autosave_rest, .autosave_wait = st->autosave_wait,
                        .autosave_travel = st->autosave_travel, .autosave_character = st->autosave_character,
                        .autosave_minutes = st->autosave_minutes,
-                       .fade_actor = st->fade_actor, .fade_item = st->fade_item, .fade_object = st->fade_object, .fov = st->fov};
+                       .fade_actor = st->fade_actor, .fade_item = st->fade_item, .fade_object = st->fade_object, .fov = st->fov,
+                       .aspect = s_pm_cfg ? osk_pm_config_internal_aspect(s_pm_cfg) : 0.f,
+                       .drawdist = s_pm_cfg ? s_pm_cfg->draw_distance : 0.f};
     osk_app_apply_options(&o);
     osk_gfx_set_shadows(!st->no_shadows);
 }

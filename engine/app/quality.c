@@ -245,47 +245,49 @@ int osk_quality_parse_drawdist(const char *text, f32 *out_mult) {
 
 void osk_quality_apply_drawdist(OskQuality *q, f32 mult) {
     if (!q) return;
-    if (!(mult > 1.f)) {
-        q->drawdist_mult = 1.f;
-        return;
-    }
-    const f32 m = mult > 10.f ? 10.f : mult;
-    const f32 t = (m - 1.f) / 9.f;
+    /* Re-applicable (PortMaster settings change draw distance live): every field scales by the
+     * ratio new/old against the multiplier the quality currently carries, instead of compounding
+     * on each call. First application from a preset (old == 1) is exactly the historical scaling. */
+    const f32 old = q->drawdist_mult >= 1.f ? q->drawdist_mult : 1.f;
+    const f32 m = !(mult > 1.f) ? 1.f : mult > 10.f ? 10.f : mult;
+    const f32 ratio = m / old, t = (m - 1.f) / 9.f, t_old = (old - 1.f) / 9.f;
     q->drawdist_mult = m;
     /* 1. Far clip plane: up to 655,360 u (160 cells, covers full Tamriel diagonal without clipping). */
     {
-        f32 zf = q->z_far * m;
+        f32 zf = q->z_far * ratio;
         q->z_far = zf > 655360.f ? 655360.f : zf;
     }
     /* 2. Distant terrain LOD (.btr): scale lod_radius_cells by m (18 -> 180 cells = full Tamriel). */
-    if (q->lod_radius_cells > 0.f) q->lod_radius_cells *= m;
+    if (q->lod_radius_cells > 0.f) q->lod_radius_cells *= ratio;
     /* 3. Distant object LOD (.bto): decouple L16 .bto from L32 .btr splitting -> scale reach without extra tex RAM. */
-    {
-        f32 base_obj = q->lod_obj_radius_cells > 0.f ? q->lod_obj_radius_cells
-                       : (q->lod_switch_cells[2] > 0.f ? q->lod_switch_cells[2] : 32.f);
-        q->lod_obj_radius_cells = base_obj * m;
+    if (q->lod_obj_radius_cells > 0.f) {
+        q->lod_obj_radius_cells *= ratio;
+    } else if (m > 1.f) {
+        q->lod_obj_radius_cells = (q->lod_switch_cells[2] > 0.f ? q->lod_switch_cells[2] : 32.f) * m;
     }
     /* 4. Tree LOD (.btt): keep crisp near 4x4 blocks, add merged thinned 32x32 far super-blocks out to m x tree reach. */
-    {
+    if (old > 1.f) {
+        q->tree_far_cells *= ratio;
+    } else if (m > 1.f) {
         f32 base_tree = q->tree_far_cells > q->tree_lod_cells ? q->tree_far_cells : q->tree_lod_cells;
         q->tree_far_cells = base_tree * m;
     }
-    q->tree_far_density = 0.18f;
+    if (m > 1.f) q->tree_far_density = 0.18f;
     /* 5. Static object fade range & small-object culling (protected by T-SPIKE governor on heavy routes). */
-    q->fade_range_mult *= m;
+    q->fade_range_mult *= ratio;
     {
-        f32 mp = q->min_screen_px / sqrtf(m);
+        f32 mp = q->min_screen_px * sqrtf(old) / sqrtf(m);
         if (mp < 0.8f) mp = 0.8f;
         q->min_screen_px = mp;
     }
     /* 6. Actors: up to 2x visual far-cull distance (25 px -> 12.5 px, 1-draw silhouette below 22 px) + 3x spawn radius. */
-    q->actor_far_cull_px = q->actor_far_cull_px / (1.f + 1.0f * t);
-    q->actor_spawn_radius = q->actor_spawn_radius * (1.f + 2.f * t);
+    q->actor_far_cull_px = q->actor_far_cull_px / ((1.f + 1.0f * t) / (1.f + 1.0f * t_old));
+    q->actor_spawn_radius = q->actor_spawn_radius * ((1.f + 2.f * t) / (1.f + 2.f * t_old));
     /* 7. Grass: up to 2.5x radius (768 -> 1920 u) with sparser far tier keeping the exact same triangle cap. */
-    q->grass_radius = q->grass_radius * (1.f + 1.5f * t);
+    q->grass_radius = q->grass_radius * ((1.f + 1.5f * t) / (1.f + 1.5f * t_old));
     q->grass_far_density = 0.35f - 0.10f * t;
     /* 8. Particles: 10x activation radius (3200 -> 32000 u), fillrate still strictly capped by ptc_px. */
-    q->ptc_radius *= m;
+    q->ptc_radius *= ratio;
 }
 
 void osk_quality_log(const OskQuality *q, const char *source) {
