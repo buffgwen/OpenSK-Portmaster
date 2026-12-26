@@ -80,7 +80,10 @@ system. Integration would require:
 
 ## 5. What OpenSK already supports
 
-- Papyrus VM (script execution)
+- Papyrus VM (script execution) with OpenPapyrus-compatible natives:
+  - `PapyrusVM.GetPapyrusVMVersion()` — returns 1
+  - `PapyrusVM.MyStackID()` — returns current stack ID
+  - `PapyrusVM.ShallowClone()` — clones the current stack (shallow copy)
 - Papyrus compiler (script compilation)
 - NIF mesh loading (converter)
 - DDS texture loading (native S3TC/RGTC)

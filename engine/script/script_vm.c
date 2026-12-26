@@ -2190,6 +2190,62 @@ static int n_wait_menu(OskScriptCall *c, void *u) {
 static int n_menu_mode(OskScriptCall *c, void *u) { c->ret = osk_script_bool(c->vm->menu_mode); return OSK_SCRIPT_DONE; }
 static int n_formid(OskScriptCall *c, void *u) { c->ret = osk_script_int((s32)c->self.v.u); return OSK_SCRIPT_DONE; }
 
+/* OpenPapyrus-compatible natives (PapyrusVM script class). */
+static int n_papyrus_vm_version(OskScriptCall *c, void *u) {
+    c->ret = osk_script_int(1);
+    return OSK_SCRIPT_DONE;
+}
+static int n_my_stack_id(OskScriptCall *c, void *u) {
+    c->ret = osk_script_int((s32)c->stack);
+    return OSK_SCRIPT_DONE;
+}
+static int n_shallow_clone(OskScriptCall *c, void *u) {
+    OskScriptVM *vm = c->vm;
+    Stack *src = stack_get(vm, c->stack);
+    if (!src || src->nframes == 0) {
+        c->ret = osk_script_int(-1);
+        return OSK_SCRIPT_DONE;
+    }
+    u32 new_id = 0;
+    Stack *dst = stack_alloc(vm, &new_id);
+    if (!dst) {
+        c->ret = osk_script_int(-1);
+        return OSK_SCRIPT_DONE;
+    }
+    /* shallow copy: copy frames and regs from source */
+    dst->nframes = src->nframes;
+    memcpy(dst->frames, src->frames, sizeof(Frame) * src->nframes);
+    Frame *top = &src->frames[src->nframes - 1];
+    u32 reg_count = top->base + top->fn->reg_count;
+    if (reg_count > vm->cfg.stack_values) reg_count = vm->cfg.stack_values;
+    memcpy(dst->regs, src->regs, sizeof(OskScriptValue) * reg_count);
+    dst->lock_form = src->lock_form;
+    dst->lock_alias = src->lock_alias;
+    dst->locked = src->locked;
+    dst->yielded = src->yielded;
+    dst->lt_flags = src->lt_flags;
+    dst->lt_kind = src->lt_kind;
+    dst->lt_a = src->lt_a;
+    dst->lt_b = src->lt_b;
+    dst->wake = src->wake;
+    dst->pending = src->pending;
+    dst->init = src->init;
+    dst->fresh = src->fresh;
+    dst->loads = src->loads;
+    dst->loads_t = src->loads_t;
+    dst->seq = src->seq;
+    dst->ord = src->ord;
+    dst->state = ST_READY;
+    /* set the clone's return value to 0 by writing to its destination register */
+    Frame *dfr = &dst->frames[dst->nframes - 1];
+    const u32 *dip = code(dfr->cls) + dfr->fn->code_start + dfr->pc;
+    wr(vm, dst, dfr, call_dest(dip), osk_script_int(0));
+    /* advance the clone's pc past the native call */
+    dfr->pc += 1 + ((dip[0] >> 8) & 0xFF);
+    c->ret = osk_script_int((s32)new_id);
+    return OSK_SCRIPT_DONE;
+}
+
 static void bind_builtins(OskScriptVM *vm) {
     osk_script_bind_native(vm, "Utility", "Wait", n_wait, NULL);
     osk_script_bind_native(vm, "Utility", "WaitMenuMode", n_wait_menu, NULL);
@@ -2199,6 +2255,10 @@ static void bind_builtins(OskScriptVM *vm) {
     osk_script_bind_native(vm, "Utility", "GetCurrentRealTime", n_realtime, NULL);
     osk_script_bind_native(vm, "Debug", "Trace", n_trace, NULL);
     osk_script_bind_native(vm, "Form", "GetFormID", n_formid, NULL);
+    /* OpenPapyrus-compatible natives (PapyrusVM script class) */
+    osk_script_bind_native(vm, "PapyrusVM", "GetPapyrusVMVersion", n_papyrus_vm_version, NULL);
+    osk_script_bind_native(vm, "PapyrusVM", "MyStackID", n_my_stack_id, NULL);
+    osk_script_bind_native(vm, "PapyrusVM", "ShallowClone", n_shallow_clone, NULL);
     static const char *owners[] = {"Form", "Alias", "ActiveMagicEffect"};
     for (u32 i = 0; i < 3; i++) {
         osk_script_bind_native(vm, owners[i], "RegisterForSingleUpdate", n_reg_single, NULL);
