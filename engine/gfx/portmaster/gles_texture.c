@@ -29,7 +29,7 @@
 #endif
 
 /* ---- GL extension facts ------------------------------------------------------------------------ */
-static int s_ext_known, s_has_s3tc, s_has_rgtc, s_has_half_cb, s_has_float_cb, s_has_lod_bias;
+static int s_ext_known, s_has_s3tc, s_has_rgtc, s_has_half_cb, s_has_float_cb, s_has_lod_bias, s_has_half_linear;
 static void ext_check(void)
 {
     if (s_ext_known) return;
@@ -41,9 +41,16 @@ static void ext_check(void)
     s_has_half_cb = strstr(e, "GL_EXT_color_buffer_half_float") != NULL;
     s_has_float_cb = strstr(e, "GL_EXT_color_buffer_float") != NULL;
     s_has_lod_bias = strstr(e, "GL_EXT_texture_lod_bias") != NULL;
+    /* half-float linear filtering: OES extension on ES 3.0, core since ES 3.1 */
+    s_has_half_linear = strstr(e, "OES_texture_half_float_linear") != NULL;
+    {
+        const char *v = (const char *)glGetString(GL_VERSION);
+        if (v && strstr(v, "OpenGL ES 3.1")) s_has_half_linear = 1;
+        if (v && strstr(v, "OpenGL ES 3.2")) s_has_half_linear = 1;
+    }
     if (getenv("OSK_PM_FORCE_CPU_BC")) s_has_s3tc = s_has_rgtc = 0; /* debug/workaround: always CPU-decode BC */
-    PM_LOGI("GL %s / %s: s3tc=%d rgtc=%d half_cb=%d float_cb=%d lod_bias=%d", glGetString(GL_VERSION), glGetString(GL_RENDERER),
-            s_has_s3tc, s_has_rgtc, s_has_half_cb, s_has_float_cb, s_has_lod_bias);
+    PM_LOGI("GL %s / %s: s3tc=%d rgtc=%d half_cb=%d float_cb=%d lod_bias=%d half_lin=%d", glGetString(GL_VERSION), glGetString(GL_RENDERER),
+            s_has_s3tc, s_has_rgtc, s_has_half_cb, s_has_float_cb, s_has_lod_bias, s_has_half_linear);
 }
 
 /* ---- format information ------------------------------------------------------------------------ */
@@ -528,7 +535,11 @@ static int s_nsamplers;
 GLuint pm_texture_sampler(const SceGxmTexture *t, u32 eff_mips)
 {
     GLint minf, magf;
-    int has_mips = eff_mips > 1u;
+    ext_check();
+    /* without half-float linear filtering an RG16F/RGBA16F texture sampled LINEAR is incomplete
+     * (black) on strict drivers: fall back to NEAREST for the half-float texture format */
+    const int half_tex = t->format == SCE_GXM_TEXTURE_FORMAT_F16F16_00GR && !s_has_half_linear;
+    int has_mips = eff_mips > 1u && !half_tex;
     if (t->min_filter == SCE_GXM_TEXTURE_FILTER_LINEAR) {
         if (!has_mips) minf = GL_LINEAR;
         else if (t->mip_filter == SCE_GXM_TEXTURE_MIP_FILTER_ENABLED) minf = GL_LINEAR_MIPMAP_LINEAR;
@@ -539,6 +550,7 @@ GLuint pm_texture_sampler(const SceGxmTexture *t, u32 eff_mips)
         else minf = GL_NEAREST_MIPMAP_NEAREST;
     }
     magf = t->mag_filter == SCE_GXM_TEXTURE_FILTER_LINEAR ? GL_LINEAR : GL_NEAREST;
+    if (half_tex) minf = magf = GL_NEAREST;
     GLint wrap_s = t->uaddr == SCE_GXM_TEXTURE_ADDR_CLAMP ? GL_CLAMP_TO_EDGE : GL_REPEAT;
     GLint wrap_t = t->vaddr == SCE_GXM_TEXTURE_ADDR_CLAMP ? GL_CLAMP_TO_EDGE : GL_REPEAT;
     u32 key = (u32)minf ^ ((u32)magf << 8) ^ ((u32)wrap_s << 16) ^ ((u32)wrap_t << 20) ^ ((t->lod_bias & 63u) << 24);

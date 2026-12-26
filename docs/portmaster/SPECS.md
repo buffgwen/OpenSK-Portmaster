@@ -12,6 +12,7 @@ Status values: `done`, `in progress`, `pending`, `blocked`.
 | S-003 | Video | Resolution, aspect ratio and adjustable render resolution | in progress |
 | S-004 | HUD | HUD switches between 4:3 and 16:9 based on resolution | in progress |
 | S-011 | Maintenance | Keep upstream (j-w-i/OpenSK-Vita) updates mergeable | in progress |
+| S-012 | Renderer | Shader generation and adaptation across two GPUs | in progress |
 | S-005 | Performance | Configurable frame target below 60 FPS | in progress |
 | S-006 | Performance | Configurable draw distance | in progress |
 | S-007 | Settings | General settings and control remapping | in progress |
@@ -252,3 +253,59 @@ Implementation notes:
 - After merging upstream: re-run the host tests (at least HUD/UI/quality) and the PortMaster build
   preset, and fix conflicts in the fork's favor only where the behavior is intentionally
   PortMaster-specific.
+
+## S-012 — Shader generation and adaptation across two GPUs
+
+Review of the current pipeline (Skyrim is a 7th-generation title, so all of it is custom Cg):
+
+- Build time: `engine/shaders/portmaster/gen_gles.py` transpiles every Cg shader once to a GLSL
+  ES 3.00 source string (899 programs today, including the `*_over_f` alpha twins; the
+  `OSK_MANY_LIGHTS` variant is off by default) and emits the gxmcheck reflection table. The GLSL
+  declares `precision highp float/int` in both stages; Cg `half` maps to `float`, so the Vita's
+  half-precision intent is lost.
+- Runtime: the shim lazily compiles each stage once and links each `(vs, fs)` pair on first draw
+  (2030 prewarmed pairs). A compile/link failure on a given driver logs and permanently marks the
+  stage/pair failed; draws using it are skipped (invisible geometry), with no fallback variant.
+- Context: SDL requests an OpenGL ES 3.0 context; there is no 3.1-preference retry.
+
+What already adapts per GPU:
+
+- Color render targets: RG16F -> RGBA16F -> RGBA8 by FBO completeness (half-float color-buffer
+  extensions differ per driver).
+- BC textures: native S3TC/RGTC when the extensions exist, CPU decode otherwise (plus the
+  `OSK_PM_FORCE_CPU_BC=1` override).
+- Texture LOD bias: applied only when `EXT_texture_lod_bias` exists (core in ES 3.1).
+
+Risks that differ between the two target GPUs (e.g. a Mali part vs an Adreno part, vendor driver
+vs Panfrost):
+
+1. Half-float linear filtering: on ES 3.0, LINEAR sampling of RG16F/RGBA16F textures requires
+   `OES_texture_half_float_linear`; without it the texture is incomplete and samples black. This
+   affects the shadow-moment maps. **Done:** capability is now detected (extension, or ES >= 3.1
+   where it is core) and half-float descriptors fall back to NEAREST samplers without it.
+2. Fragment precision/performance: `highp` everywhere is correct but expensive on Mali-class
+   fragment shaders; `mediump` is roughly half-rate there but can shimmer on large UVs/world
+   varyings. Adaptation (phase 2): generate the precision header per stage with world-space
+   varyings kept highp, or runtime-select both stages together (precision must match on varyings
+   at link time) behind a config/env switch, validated per device.
+3. Shader compile/link failures are driver-specific (loop unrolling of dynamic light loops,
+   uniform-vector limits for default uniforms, texture fetches in vertex shaders, implicit
+   derivatives in divergent branches). Adaptation (phase 2): keep a per-GPU failure log from the
+   existing `PM_LOGE` lines as the acceptance test on each device; only then add targeted
+   fallbacks (e.g. a no-lights or reduced variant) for pairs that actually fail.
+4. Startup hitches: 899 stage compiles plus up to 2030 lazy links land on first draws, and driver
+   compile times vary widely. Adaptation (phase 2): precompile stages (and optionally link the
+   prewarmed pairs) during loading screens in per-frame budgets; a disk shader-binary cache is
+   **not** planned (keys would have to include vendor/renderer/version and the failure modes
+   outweigh the gain).
+5. ES 3.1: a 3.1-preferred context (with 3.0 fallback) would make half-linear and texture LOD bias
+   core features. Deferred until both devices are tested on 3.0, to avoid changing two variables
+   at once.
+6. No renderer-name branching: adaptations key off queried capabilities
+   (`glGetString`/extensions/`glGetShaderPrecisionFormat`), not device or CFW names, per S-011
+   and the reference rules. Perf defaults (resolution/FPS/draw distance) stay user-configurable
+   in `conf/opensk.cfg` rather than guessed from the GPU name.
+
+Acceptance: on each of the two devices, the log shows zero GLSL compile/link failures during a
+loading + gameplay run, shadow maps render (half-linear path), and frame times are measured with
+the quality knobs from S-005/S-006.
