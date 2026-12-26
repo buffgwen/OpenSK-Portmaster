@@ -1753,7 +1753,7 @@ int main(void) {
     }
     if (getenv("OSK_PM_VULKAN") || osk_vulkan_probe_available()) {
         if (osk_vulkan_backend_init()) {
-            OSK_LOGI("Vulkan backend: instance (api 1.3) + %u physical device(s) + logical device/queue ready (the renderer stays on GLES until the Vulkan backend lands)", (unsigned)osk_vulkan_backend_device_count());
+            OSK_LOGI("Vulkan backend: instance (api 1.3) + %u physical device(s) + logical device/queue + swapchain (%u image(s)) ready (the renderer stays on GLES until the Vulkan backend lands)", (unsigned)osk_vulkan_backend_device_count(), (unsigned)osk_vulkan_backend_swapchain_image_count());
         } else {
             OSK_LOGI("Vulkan backend: init failed");
         }

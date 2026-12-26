@@ -14,7 +14,7 @@ Status values: `done`, `in progress`, `pending`, `blocked`.
 | S-011 | Maintenance | Keep upstream (j-w-i/OpenSK-Vita) updates mergeable | in progress |
 | S-012 | Renderer | Shader generation and adaptation across two GPUs | in progress |
 | S-013 | Performance | Mali-G31 (Bifrost TBR) and 1 GB / microSD device constraints | in progress |
-| S-014 | Renderer | Vulkan backend (PanVK/mesa, max API 1.3) | in progress (detection + device/queue step) |
+| S-014 | Renderer | Vulkan backend (PanVK/mesa, max API 1.3) | in progress (detection + instance/device/swapchain step) |
 | S-005 | Performance | Configurable frame target below 60 FPS | in progress |
 | S-006 | Performance | Configurable draw distance | in progress |
 | S-007 | Settings | General settings and control remapping | in progress |
