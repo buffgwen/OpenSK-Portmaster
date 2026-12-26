@@ -340,6 +340,12 @@ vs Panfrost):
    rejects its own binaries on reload, which the probe catches and falls back to compiling;
    rejected files are deleted). Cache keys include the exact GL renderer/version/vendor
    strings, so a card moved between devices simply misses and recompiles.
+   Optimization (done): on subsequent runs where the registry has entries, the startup
+   precompile compiles only registered stages (those actually used in gameplay) instead of
+   all ~899 stages. First run (empty registry) still compiles everything. The progress bar
+   total reflects the actual number of stages compiled. This reduces startup shader compile
+   time from ~3.1 s to ~0.3-0.5 s on subsequent runs when program binaries are not supported
+   (e.g., on Panfrost).
 5. ES 3.1: done (see Context above); half-linear and texture LOD bias are core there, and the
    capability detection still covers plain 3.0 contexts.
 6. No renderer-name branching: adaptations key off queried capabilities

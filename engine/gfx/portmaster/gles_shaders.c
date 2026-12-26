@@ -618,10 +618,26 @@ void pm_compile_pump(int budget)
 
 void pm_precompile_stages(void (*progress)(int done, int total, void *user), void *user)
 {
+    pm_registry_load();
     u32 n = 0;
     const OskShaderBlob *blobs = osk_shader_blobs(&n);
     int failed = 0, done = 0;
     s_precompiling = 1;
+    /* On subsequent runs (registry has entries), only precompile registered stages;
+     * unregistered ones are compiled on-demand during gameplay. On first run
+     * (empty registry), compile everything. This avoids recompiling ~900 stages
+     * when only ~100 are actually used. */
+    const int has_registry = s_nreg > 0;
+    /* compute the actual number of stages to compile for an accurate progress bar */
+    int total = 0;
+    for (u32 i = 0; i < n; i++) {
+        const SceGxmProgram *p = (const SceGxmProgram *)blobs[i].data;
+        if (!p) continue;
+        const int wanted = pm_registry_wants_stage(blobs[i].name);
+        if (has_registry && !wanted) continue;
+        total++;
+    }
+    if (total == 0) total = (int)n; /* fallback */
     /* shaders registered from earlier sessions (actually used in gameplay) first, so the
      * early part of the bar covers everything the player will really see */
     for (int pass = 0; pass < 2; pass++) {
@@ -630,12 +646,14 @@ void pm_precompile_stages(void (*progress)(int done, int total, void *user), voi
             if (!p) continue;
             const int wanted = pm_registry_wants_stage(blobs[i].name);
             if ((pass == 0) != (wanted != 0)) continue;
+            if (has_registry && !wanted) continue;
             if (!pm_shader_stage(p, 0)) failed++;
-            if (progress) progress(++done, (int)n, user);
+            if (progress) progress(++done, total, user);
         }
     }
     s_precompiling = 0;
-    if (failed) PM_LOGI("shader precompile: %d/%u lax stages failed (strict fallback at draw)", failed, n);
+    PM_LOGI("shader precompile: %d/%d stages compiled (%s), %d failed",
+            done, total, has_registry ? "registered only" : "all", failed);
 }
 
 void osk_pm_precompile_shaders(void (*progress)(int done, int total, void *user), void *user)
