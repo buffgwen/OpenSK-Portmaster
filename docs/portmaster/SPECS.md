@@ -57,7 +57,9 @@ Status values: `done`, `in progress`, `pending`, `blocked`.
   shadow path, and the swizzled tile origin mapping (a 16x16 tile at Morton ordinal 9 of a 64x64
   F16 texture lands at texel (32,16) with region clip honored) are covered by synthetic shim tests.
   The tile origin is now derived with `gfx_tl_swizzle_index` directly, so any tile grid works, not
-  only the 4x4 shadow grid.
+  only the 4x4 shadow grid. Depth readback (`force_store`) is likewise verified: a quadrant drawn
+  at depth 0.25 over a 0.5 clear reads back packed into the 32x32 tile layout with the exact
+  16-bit-expanded values, tile edges included.
 
 ## S-003 — Resolution, aspect and adjustable render resolution
 
