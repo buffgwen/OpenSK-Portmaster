@@ -14,7 +14,7 @@ Status values: `done`, `in progress`, `pending`, `blocked`.
 | S-011 | Maintenance | Keep upstream (j-w-i/OpenSK-Vita) updates mergeable | in progress |
 | S-012 | Renderer | Shader generation and adaptation across two GPUs | in progress |
 | S-013 | Performance | Mali-G31 (Bifrost TBR) and 1 GB / microSD device constraints | in progress |
-| S-014 | Renderer | Vulkan backend detection (PanVK/mesa, max API 1.3) | done (detection) |
+| S-014 | Renderer | Vulkan backend (PanVK/mesa, max API 1.3) | in progress (detection + instance step) |
 | S-005 | Performance | Configurable frame target below 60 FPS | in progress |
 | S-006 | Performance | Configurable draw distance | in progress |
 | S-007 | Settings | General settings and control remapping | in progress |
@@ -425,17 +425,27 @@ Implications and adjustments:
   (`/usr/lib/dri/panfrost_dri.so`); it cannot be exercised on this host (no Mali GPU), so
   Panfrost-specific validation stays on-device.
 
-## S-014 — Vulkan backend detection (PanVK/mesa, max API 1.3)
+## S-014 — Vulkan backend (PanVK/mesa, max API 1.3)
 
-- Detection only (the SceGxm->Vulkan backend lands later). The probe dlopens the system
-  Vulkan loader (`libvulkan.so.1`, then `libvulkan.so`) and reads the loader instance API
-  version via `vkEnumerateInstanceVersion`, clamped to 1.3 (`VK_API_VERSION_1_3`) as the
-  maximum the G31 supports via Mesa/PanVK.
-- Instance extensions are enumerated via `vkEnumerateInstanceExtensionProperties` (two-call
-  count/poll pattern); the probe reports `VK_KHR_surface` / `VK_KHR_present`.
-- No Vulkan headers are required at build time: the few structs and entry points are declared
-  locally in `engine/gfx/portmaster/vulkan_probe.c` (fork-only location).
+Status: detection done; step 1 (instance + device enumeration) done; the SceGxm->Vulkan
+renderer is pending.
+
+- Detection: the probe dlopens the system Vulkan loader (`libvulkan.so.1`, then
+  `libvulkan.so`), reads the loader instance API version via `vkEnumerateInstanceVersion`,
+  clamps it to 1.3 (`VK_API_VERSION_1_3`) as the maximum the G31 supports via
+  Mesa/PanVK, and enumerates instance extensions (two-call count/poll pattern), reporting
+  `VK_KHR_surface` / `VK_KHR_present`.
+- Vendored headers: official Khronos Vulkan-Headers 1.3.296.0 headers
+  (`vulkan.h`, `vulkan_core.h`, `vk_platform.h` plus the `vk_video/*` headers they
+  include) are vendored in `third_party/vulkan/include/vulkan/` (Apache-2.0). They are
+  used only by the fork-only Vulkan backend code; the port still does not link against
+  `libvulkan` (entry points are dlsym'd).
+- Step 1 backend (`engine/gfx/portmaster/vulkan_backend.c`): creates a Vulkan instance
+  with apiVersion clamped to 1.3, enumerates the physical devices and stores the count.
+  Device + queue creation is the next step.
 - Selection: `main_portmaster.c` logs the probe result after video init; `OSK_PM_VULKAN=1`
-  logs that the Vulkan backend is requested (it will be selected on devices exposing
-  Vulkan 1.3). GLES 3.1 remains the default backend until the backend lands.
-- Covered by `tests/vulkan.cmake` / `tests/vulkan_probe_test.c` (skip when no loader).
+  forces the backend path. If the backend init succeeds it logs that the instance (api
+  1.3) is ready with the enumerated device count. GLES 3.1 remains the default renderer
+  until the SceGxm->Vulkan backend lands.
+- Covered by `tests/vulkan.cmake` / `tests/vulkan_probe_test.c` and
+  `tests/vulkan_backend_test.c` (skip when no loader).

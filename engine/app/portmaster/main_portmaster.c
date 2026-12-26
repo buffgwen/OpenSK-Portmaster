@@ -60,6 +60,7 @@
 #include "game/stats.h"
 #include "gfx/gfx.h"
 #include "gfx/portmaster/vulkan_probe.h"
+#include "gfx/portmaster/vulkan_backend.h"
 #include "gfx/gfx_bench.h"
 #include "hud/hud.h"
 #include <osk/hud.h>
@@ -1748,6 +1749,13 @@ int main(void) {
             if (getenv("OSK_PM_VULKAN")) OSK_LOGI("Vulkan backend requested (OSK_PM_VULKAN=1); the Vulkan backend will be selected on devices exposing Vulkan 1.3 (max 1.3) with a later SceGxm->Vulkan backend; GLES 3.1 remains the default backend");
         } else {
             OSK_LOGI("Vulkan: loader unavailable (libvulkan not found)");
+        }
+    }
+    if (getenv("OSK_PM_VULKAN") || osk_vulkan_probe_available()) {
+        if (osk_vulkan_backend_init()) {
+            OSK_LOGI("Vulkan backend: instance (api 1.3) ready, physical devices enumerated (the renderer stays on GLES until the Vulkan backend lands)");
+        } else {
+            OSK_LOGI("Vulkan backend: init failed");
         }
     }
     if (!getenv("OSK_PM_SKIP_PRECOMPILE")) { /* startup shader compile with progress (S-012) */
