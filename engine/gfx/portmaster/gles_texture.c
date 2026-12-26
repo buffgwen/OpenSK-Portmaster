@@ -1204,6 +1204,7 @@ PmBufferRef pm_buffer_resolve(const void *ptr, u32 need_bytes, int is_index)
 
 void pm_begin_frame(void)
 {
+    pm_compile_pump(2); /* a couple of async shader compiles between passes, never mid-scene */
     /* orphan the per-frame stream buffers so the previous frame's GPU work is not waited on */
     for (int k = 0; k < 2; k++) {
         if (!s_stream[k].buf) continue;

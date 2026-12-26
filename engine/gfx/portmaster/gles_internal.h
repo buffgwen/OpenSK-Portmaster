@@ -60,6 +60,10 @@ typedef struct PmLinkedProgram {
 } PmLinkedProgram;
 PmLinkedProgram *pm_link_program(const SceGxmProgram *vs, const SceGxmProgram *fs);
 GLuint pm_shader_stage(const SceGxmProgram *p, int strict);
+/* Compile every lax stage up front (startup), reporting progress(done,total) per stage. */
+void pm_precompile_stages(void (*progress)(int done, int total, void *user), void *user);
+/* Compile up to `budget` queued stages (called once per frame from pm_begin_frame). */
+void pm_compile_pump(int budget);
 
 /* half float conversion for f16 default uniforms */
 f32 pm_half_to_float(u16 h);

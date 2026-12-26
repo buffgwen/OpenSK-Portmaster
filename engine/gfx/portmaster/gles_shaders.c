@@ -329,6 +329,57 @@ GLuint pm_shader_stage(const SceGxmProgram *p, int strict)
     return sh;
 }
 
+/* ---- async compile queue (S-012): stages missed by the startup precompile are compiled a
+ * couple per frame between passes instead of stalling the draw that first needs them; draws
+ * for a pending pair are skipped for a frame or two. If the queue grows past the threshold the
+ * draw compiles synchronously again (better a one-off hitch than a cascade of holes). */
+typedef struct {
+    const SceGxmProgram *p;
+    int strict;
+} PmCompileReq;
+static PmCompileReq s_compile_q[64];
+static int s_qn;
+static PmLinkedProgram s_pending_dummy;
+
+static int pm_compile_enqueue(const SceGxmProgram *p, int strict)
+{
+    for (int i = 0; i < s_qn; i++)
+        if (s_compile_q[i].p == p && s_compile_q[i].strict == strict) return 1;
+    if (s_qn >= (int)(sizeof s_compile_q / sizeof s_compile_q[0])) return 0;
+    s_compile_q[s_qn].p = p;
+    s_compile_q[s_qn].strict = strict;
+    s_qn++;
+    return 1;
+}
+
+void pm_compile_pump(int budget)
+{
+    while (budget-- > 0 && s_qn > 0) {
+        PmCompileReq r = s_compile_q[0];
+        memmove(&s_compile_q[0], &s_compile_q[1], (size_t)(s_qn - 1) * sizeof s_compile_q[0]);
+        s_qn--;
+        pm_shader_stage(r.p, r.strict);
+    }
+}
+
+void pm_precompile_stages(void (*progress)(int done, int total, void *user), void *user)
+{
+    u32 n = 0;
+    const OskShaderBlob *blobs = osk_shader_blobs(&n);
+    int failed = 0;
+    for (u32 i = 0; i < n; i++) {
+        const SceGxmProgram *p = (const SceGxmProgram *)blobs[i].data;
+        if (p && !pm_shader_stage(p, 0)) failed++;
+        if (progress) progress((int)i + 1, (int)n, user);
+    }
+    if (failed) PM_LOGI("shader precompile: %d/%u lax stages failed (strict fallback at draw)", failed, n);
+}
+
+void osk_pm_precompile_shaders(void (*progress)(int done, int total, void *user), void *user)
+{
+    pm_precompile_stages(progress, user);
+}
+
 #define PM_LINK_HASH 16384u
 static PmLinkedProgram *s_link_tab[PM_LINK_HASH];
 
@@ -352,6 +403,16 @@ PmLinkedProgram *pm_link_program(const SceGxmProgram *vs, const SceGxmProgram *f
             l->vs = vs;
             l->fs = fs;
             for (u32 k = 0; k < PM_MAX_PARAMS; k++) l->vdef_loc[k] = l->fdef_loc[k] = -1;
+            if (!pm_shader_strict_only()) {
+                int need = 0;
+                if (!vs->gl_shader[0] && !vs->compile_failed[0] && pm_compile_enqueue(vs, 0)) need = 1;
+                if (!fs->gl_shader[0] && !fs->compile_failed[0] && pm_compile_enqueue(fs, 0)) need = 1;
+                if (need && s_qn <= 8) {
+                    free(l); /* not cached: retried once the pump has compiled the stages */
+                    s_pending_dummy.failed = 1;
+                    return &s_pending_dummy;
+                }
+            }
             /* lax first (fast path); this specific pair falls back to strict on any failure */
             const int attempts = pm_shader_strict_only() ? 1 : 2;
             for (int attempt = 0; attempt < attempts && !l->gl_prog; attempt++) {

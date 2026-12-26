@@ -29,6 +29,9 @@ int osk_pm_get_fps_cap(void);
 
 /* Sleep until the next frame slot. vblanks is the engine's vblank interval (0 = no vblank wait). */
 void osk_pm_wait_frame(u32 vblanks);
+/* Precompile all shader stages (lax) with an optional progress callback; called at startup,
+ * after osk_pm_video_init and before app init, so gameplay never stalls on a first-use compile. */
+void osk_pm_precompile_shaders(void (*progress)(int done, int total, void *user), void *user);
 
 #ifdef __cplusplus
 }

@@ -313,10 +313,15 @@ vs Panfrost):
    device's log shows what actually failed. Remaining: if a pair fails in both modes on a device,
    add a targeted reduced variant (e.g. no-lights) for that pair only.
 4. Startup hitches: 899 stage compiles plus up to 2030 lazy links land on first draws, and driver
-   compile times vary widely. Adaptation (phase 2): precompile stages (and optionally link the
-   prewarmed pairs) during loading screens in per-frame budgets; a disk shader-binary cache is
-   **not** planned (keys would have to include vendor/renderer/version and the failure modes
-   outweigh the gain).
+   compile times vary widely. Adaptation (done): all lax stages are precompiled at startup with
+   a progress bar (`main_portmaster` draws it with scissored clears; `OSK_PM_SKIP_PRECOMPILE=1`
+   skips it) — 3.1 s for the 899 stages on desktop NVIDIA. Any stage still missed in gameplay
+   goes through an async queue pumped 2 per frame between passes (`pm_begin_frame`): draws for
+   that pair are skipped for a frame or two instead of stalling, and if more than 8 stages pile
+   up the draw compiles synchronously again rather than cascading holes. Links stay lazy (they
+   are an order of magnitude cheaper than compiles and spread over first uses). A disk
+   shader-binary cache is **not** planned (keys would have to include
+   vendor/renderer/version and the failure modes outweigh the gain).
 5. ES 3.1: done (see Context above); half-linear and texture LOD bias are core there, and the
    capability detection still covers plain 3.0 contexts.
 6. No renderer-name branching: adaptations key off queried capabilities

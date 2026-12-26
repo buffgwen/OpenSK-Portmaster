@@ -43,6 +43,7 @@
 #include "app/quality.h"
 #include "app/portmaster/portmaster_config.h"
 #include "core/ui_metrics.h"
+#include <GLES3/gl3.h>
 #include "platform/portmaster.h"
 #include "audio/audio.h"
 #include "osk_build_id.h"
@@ -1560,6 +1561,40 @@ static void autoui_frame(OskInput *in, f32 dt) {
 
 static int s_rt_want = 0; /* PortMaster: single-threaded GL context */
 
+/* Startup shader precompile progress (S-012): a plain scissored-clear bar on the window,
+ * drawn before the engine (and its UI) exists; throttled to percent changes. */
+static void shader_progress(int done, int total, void *user)
+{
+    (void)user;
+    if (total <= 0) return;
+    static int last_pct = -1;
+    const int pct = done * 100 / total;
+    if (pct == last_pct && done < total) return;
+    last_pct = pct;
+    int dw = 0, dh = 0;
+    osk_pm_video_drawable(&dw, &dh);
+    if (dw <= 0 || dh <= 0) return;
+    glViewport(0, 0, dw, dh);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glClearColor(0.05f, 0.05f, 0.08f, 1.f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    const int bw = dw * 3 / 5, bx = (dw - bw) / 2, by = dh / 2 - 10, bh = 20;
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(bx, by, bw, bh);
+    glClearColor(0.20f, 0.20f, 0.26f, 1.f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    const int fw = bw * done / total;
+    if (fw > 0) {
+        glScissor(bx, by, fw, bh);
+        glClearColor(0.20f, 0.60f, 0.90f, 1.f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+    glDisable(GL_SCISSOR_TEST);
+    osk_pm_video_swap();
+}
+
 int main(void) {
     if (osk_platform_init() != OSK_OK) return 1;
     osk_log_set_file("gamedata/log.txt");
@@ -1604,6 +1639,11 @@ int main(void) {
         OSK_LOGE("video init failed (SDL2 / OpenGL ES 3 context)");
         osk_log_flush();
         return 1;
+    }
+    if (!getenv("OSK_PM_SKIP_PRECOMPILE")) { /* startup shader compile with progress (S-012) */
+        const u64 t0 = osk_time_us();
+        osk_pm_precompile_shaders(shader_progress, NULL);
+        OSK_LOGI("shaders: precompiled in %.1f s", (double)(osk_time_us() - t0) / 1e6);
     }
     static OskQuality Q;
     osk_pm_config_apply_quality(&PM, &Q);
