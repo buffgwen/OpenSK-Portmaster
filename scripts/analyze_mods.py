@@ -186,6 +186,22 @@ def report(mod_dir, categories):
         print("  No obvious compatibility issues (basic check).")
 
     print()
+    print("=== Worthiness Assessment ===")
+    worth = "HIGH" if (textures or meshes or sounds) and not skse else "MEDIUM" if (textures or meshes) else "LOW"
+    if skse and not (textures or meshes or sounds or plugins):
+        worth = "NONE (SKSE-only optimization mod)"
+    print(f"  Worthiness: {worth}")
+    if worth == "HIGH":
+        print("  → Mod has assets that can be overridden. Good candidate for Phase 1.")
+    elif worth == "MEDIUM":
+        print("  → Mod has some assets. Could be useful for Phase 1.")
+    elif worth == "LOW":
+        print("  → Mod has minimal assets. May not be worth converting.")
+    else:
+        print("  → SKSE-only optimization mod. Cannot run on OpenSK (no TESV.exe).")
+        print("  → Consider replicating the optimization concept in OpenSK's engine.")
+    print()
+
     print("=== SKSE Integration Feasibility ===")
     print("  SKSE is a Windows DLL that hooks into TESV.exe. OpenSK is a from-scratch")
     print("  engine that does not run TESV.exe. Therefore:")
