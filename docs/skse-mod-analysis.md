@@ -84,6 +84,17 @@ system. Integration would require:
   - `PapyrusVM.GetPapyrusVMVersion()` — returns 1
   - `PapyrusVM.MyStackID()` — returns current stack ID
   - `PapyrusVM.ShallowClone()` — clones the current stack (shallow copy)
+- Papyrus VM with SKSE-compatible natives:
+  - `SKSE.GetVersion()` — returns 10703 (SKSE 1.7.3)
+  - `SKSE.GetVersionMinor()` — returns 7
+  - `SKSE.GetVersionBeta()` — returns 0
+  - `SKSE.GetVersionRelease()` — returns 0
+  - `SKSE.GetPluginVersion(name)` — returns 0 (no plugins loaded)
+- Papyrus VM with ModEvent natives (mod-to-mod communication):
+  - `ModEvent.Create(eventName)` — returns unique handle
+  - `ModEvent.Send(handle)` — sends event
+  - `ModEvent.Release(handle)` — releases handle
+  - `ModEvent.PushBool/PushInt/PushFloat/PushString/PushForm(handle, value)`
 - Papyrus compiler (script compilation)
 - NIF mesh loading (converter)
 - DDS texture loading (native S3TC/RGTC)
