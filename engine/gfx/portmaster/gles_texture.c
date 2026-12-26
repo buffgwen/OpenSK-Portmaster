@@ -791,17 +791,52 @@ static int attach_and_check(PmSurface *s)
     GLint prev_fbo = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fbo);
     if (!s->fbo) glGenFramebuffers(1, &s->fbo);
-    if (!s->depth_rb) {
-        glGenRenderbuffers(1, &s->depth_rb);
-        glBindRenderbuffer(GL_RENDERBUFFER, s->depth_rb);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, (GLsizei)s->tex_w, (GLsizei)s->tex_h);
-    }
+    /* depth renderbuffers are created lazily (surface_ensure_depth): color-only targets
+     * (post/glow) never pay for a depth attachment they do not use */
     glBindFramebuffer(GL_FRAMEBUFFER, s->fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s->tex, 0);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, s->depth_rb);
+    if (s->depth_rb) glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, s->depth_rb);
     GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev_fbo);
     return st == GL_FRAMEBUFFER_COMPLETE;
+}
+
+static void surface_ensure_depth(PmSurface *s)
+{
+    if (!s || s->depth_rb) return;
+    glGenRenderbuffers(1, &s->depth_rb);
+    if (!s->depth_rb) return;
+    glBindRenderbuffer(GL_RENDERBUFFER, s->depth_rb);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, (GLsizei)s->tex_w, (GLsizei)s->tex_h);
+    GLint prev_fbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, s->fbo);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, s->depth_rb);
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev_fbo);
+}
+
+static void surface_delete(PmSurface *s)
+{
+    if (s->tex) glDeleteTextures(1, &s->tex);
+    if (s->fbo) glDeleteFramebuffers(1, &s->fbo);
+    if (s->depth_rb) glDeleteRenderbuffers(1, &s->depth_rb);
+    if (s->pbo[0] || s->pbo[1]) glDeleteBuffers(2, s->pbo);
+    free(s);
+}
+
+/* Drop stale surfaces for the same base+layout (render size changed): without this every
+ * resolution switch accumulates another full set of display surfaces for the process life. */
+static void surface_drop_same_base(u8 *base, u8 layout)
+{
+    for (PmSurface **ps = &s_surfaces; *ps;) {
+        PmSurface *s = *ps;
+        if (s->base == base && s->layout == layout) {
+            *ps = s->next;
+            surface_delete(s);
+        } else {
+            ps = &s->next;
+        }
+    }
 }
 
 static PmSurface *surface_create(u8 *base, u32 tex_w, u32 tex_h, u32 cs_w, u32 fmt, u8 layout, const SceGxmTexture *init_desc)
@@ -894,11 +929,13 @@ PmSurface *pm_surface_for_color(const SceGxmColorSurface *cs, const SceGxmRender
         u32 tw = cs->stride ? cs->stride : cs->width;
         PmSurface *s = surface_find_exact(data, tw, cs->height, (u32)cs->format, 1);
         if (s) return s;
+        surface_drop_same_base(data, 1);
         return surface_create(data, tw, cs->height, cs->width, (u32)cs->format, 1, NULL);
     }
     if (cs->type == SCE_GXM_COLOR_SURFACE_TILED) {
         PmSurface *s = surface_find_exact(data, cs->width, cs->height, (u32)cs->format, 2);
         if (s) return s;
+        surface_drop_same_base(data, 2);
         return surface_create(data, cs->width, cs->height, cs->width, (u32)cs->format, 2, NULL);
     }
     /* swizzled: full surface or a tile inside an existing (or known) full texture */
@@ -956,7 +993,7 @@ GLuint pm_surface_fbo(PmSurface *s) { return s ? s->fbo : 0; }
 void pm_surface_begin_scene(PmSurface *s, const SceGxmColorSurface *cs, const SceGxmDepthStencilSurface *ds, int *origin_x, int *origin_y,
                             int *surf_w, int *surf_h)
 {
-    (void)ds;
+    if (ds) surface_ensure_depth(s);
     int ox = 0, oy = 0, sw = cs->width, sh = cs->height;
     if (cs->type == SCE_GXM_COLOR_SURFACE_SWIZZLED && s && (const u8 *)cs->data != s->base) {
         /* a tile surface inside a known full swizzled texture: its first element sits at the

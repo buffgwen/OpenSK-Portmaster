@@ -389,6 +389,15 @@ Implications and adjustments:
   PBOs at 640x480). Watch total RSS on device; texture eviction already flows through
   `pm_memory_freed` when the engine releases pool memory. If RSS pressure shows up, the first
   knobs are render resolution and shadow quality (S-003/S-007), not cache hacks.
+- Color/depth size audit (default 640x480, shadow quality 2): display RGBA8 640x480 x3 buffers
+  (3.7 MB GL + matching depth renderbuffers 3.7 MB + CPU mirrors 3x3.9 MB at max-res stride),
+  depth CPU mirror 3.9 MB, shadow RG16F 1024x1024 (4 B/texel) raw+lit x2 (~16 MB GL + CPU block
+  mirror) plus atlas/depth renderbuffers (~8 MB), post targets ~1 MB. Formats are already the
+  smallest exact fits (RGBA8 display, RG16F moments, DEPTH24_STENCIL8). Two wastes fixed:
+  stale GL surfaces from previous render sizes are now evicted when a same-base surface is
+  recreated at a new size (resolution cycling no longer accumulates surfaces for the process
+  life), and depth renderbuffers are created lazily on first depth use instead of for every
+  surface (color-only post/glow targets no longer pay for one).
 - microSD: converted data (~6.5 GB) streams from the card; the engine's pak streaming/coalescing
   applies unchanged (IO thread, priority heap, read coalescing tuned on a card model at
   64 KiB gap / 512 KiB max; tune on the real card with
