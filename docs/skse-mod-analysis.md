@@ -34,22 +34,13 @@ extended to support these:
 
 **Effort**: Medium. Requires extending the Papyrus VM with new native functions.
 
-### 3.2 Native Plugin API
-SKSE provides a C++ API for plugins to hook into game systems. OpenSK would
-need to:
-- Define a compatible API (or a new OpenSK-specific API).
-- Load plugins as shared libraries (.so on Linux, not .dll on Windows).
-- Port SKSE plugins to Linux/aarch64 (significant effort per plugin).
+### 3.2 Native Plugin API — NOT PLANNED
+SKSE provides a C++ API for plugins to hook into game systems. OpenSK will NOT
+implement this: only useful features from mods will be cherry-picked and
+integrated directly into the engine.
 
-**Effort**: High. Requires API design and per-plugin porting.
-
-### 3.3 Save/Load Extensions
-SKSE allows plugins to store data in save files. OpenSK has its own save
-system. Integration would require:
-- Extending OpenSK's save format to store plugin data.
-- Providing an API for plugins to read/write save data.
-
-**Effort**: Medium. Requires save format changes.
+### 3.3 Save/Load Extensions — NOT PLANNED
+OpenSK has its own save system. SKSE save extensions will not be implemented.
 
 ## 4. Mod Support Roadmap
 
@@ -80,21 +71,7 @@ system. Integration would require:
 
 ## 5. What OpenSK already supports
 
-- Papyrus VM (script execution) with OpenPapyrus-compatible natives:
-  - `PapyrusVM.GetPapyrusVMVersion()` — returns 1
-  - `PapyrusVM.MyStackID()` — returns current stack ID
-  - `PapyrusVM.ShallowClone()` — clones the current stack (shallow copy)
-- Papyrus VM with SKSE-compatible natives:
-  - `SKSE.GetVersion()` — returns 10703 (SKSE 1.7.3)
-  - `SKSE.GetVersionMinor()` — returns 7
-  - `SKSE.GetVersionBeta()` — returns 0
-  - `SKSE.GetVersionRelease()` — returns 0
-  - `SKSE.GetPluginVersion(name)` — returns 0 (no plugins loaded)
-- Papyrus VM with ModEvent natives (mod-to-mod communication):
-  - `ModEvent.Create(eventName)` — returns unique handle
-  - `ModEvent.Send(handle)` — sends event
-  - `ModEvent.Release(handle)` — releases handle
-  - `ModEvent.PushBool/PushInt/PushFloat/PushString/PushForm(handle, value)`
+- Papyrus VM (script execution)
 - Papyrus compiler (script compilation)
 - NIF mesh loading (converter)
 - DDS texture loading (native S3TC/RGTC)
@@ -104,21 +81,27 @@ system. Integration would require:
 - HUD/UI system
 - Combat/magic/quests/dialogue systems
 
-## 6. What would need to be added for mod support
+## 6. What would need to be added for mod support (cherry-pick only)
 
-1. **Mod loader**: Load mod files from a `mods/` directory.
-2. **Asset override**: Mod assets override base game assets.
-3. **Plugin merger**: Merge ESP/ESM records into the game database.
-4. **Script compiler**: Compile mod Papyrus scripts.
-5. **Mod ordering**: Handle load order and conflicts.
-6. **Mod configuration**: Enable/disable mods, load order management.
+OpenSK will NOT support SKSE or general mod loading. Instead, useful features
+from mods will be cherry-picked and integrated directly into the engine.
+
+1. **Asset override**: Mod textures/meshes/sounds override base game assets.
+   - DDS textures: already supported (native S3TC/RGTC).
+   - NIF meshes: need NIF->OpenSK mesh conversion (converter exists).
+2. **Plugin merging**: Merge ESP/ESM records into OpenSK's record database.
+   - Requires extending the records converter.
+3. **Script support**: Compile mod Papyrus scripts.
+   - Requires Papyrus compiler integration.
+
+No general mod loader or SKSE compatibility layer will be implemented.
 
 ## 7. Recommended approach
 
 1. Start with Phase 1 (asset override) — lowest effort, highest impact.
 2. Add Phase 2 (plugin merging) — requires converter changes.
 3. Add Phase 3 (script support) — requires compiler integration.
-4. Phase 4 (SKSE) is a long-term goal.
+4. Phase 4 (SKSE) is NOT planned — only useful features will be cherry-picked.
 
 ## 8. Tools
 

@@ -94,29 +94,34 @@ could inform OpenSK development.
 8. **Multithreaded Physics NG** — OpenSK already has job workers.
 9. **Skyrim CPU Optimizations** — OpenSK has its own optimizations.
 
-## SKSE Integration Summary
+## SKSE Integration — NOT PLANNED
 
 SKSE is a Windows DLL that hooks into TESV.exe. OpenSK is a from-scratch
-engine that does not run TESV.exe. Therefore:
+engine that does not run TESV.exe. SKSE integration is NOT planned.
 
-1. **SKSE DLL plugins CANNOT run directly** on OpenSK (Windows x86, not Linux aarch64).
-2. **SKSE's Papyrus extensions** could be replicated in OpenSK's Papyrus VM
-   (already started with OpenPapyrus natives).
-3. **SKSE's native plugin API** would need a Linux/aarch64 port.
-4. **Save/load extensions** would need OpenSK-specific implementation.
+Instead, useful features from SKSE mods will be cherry-picked and integrated
+directly into the OpenSK engine (not as plugins).
 
-### What OpenSK already supports (from SKSE analysis)
+### What OpenSK already supports
 - Papyrus VM with native function binding
-- OpenPapyrus-compatible natives (GetPapyrusVMVersion, MyStackID, ShallowClone)
 - NIF mesh loading, DDS texture loading, audio conversion
 - Record database (ESP/ESM parsing)
 - Save/load system
 
-### Recommended approach
-1. Focus on Phase 1 (asset override) for mod support.
-2. Integrate "Lightened Skyrim LE" concept into converter (skip unused assets).
-3. Replicate SKSE Papyrus extensions in OpenSK's VM.
-4. SKSE native plugin porting is a long-term goal.
+### Cherry-pick approach
+1. Identify useful optimizations from SKSE mods.
+2. Implement them directly in OpenSK's engine.
+3. No SKSE compatibility layer or mod loader.
+
+### Mods worth cherry-picking
+- **Lightened Skyrim LE**: Skip unused assets during conversion (10-30% size reduction).
+- **Faster Shadows**: Inform shadow system optimization (already has quality settings).
+- **Faster Loadscreens**: Inform loading screen optimization.
+
+### Mods NOT worth integrating
+- Fast Decompress, Faster Archives, Faster Cell Lookup, Faster Lighting,
+  Multithreaded Physics NG, Skyrim CPU Optimizations: OpenSK already has
+  equivalent or better optimizations in its from-scratch engine.
 
 ## Tools
 
