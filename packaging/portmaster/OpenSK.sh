@@ -33,6 +33,14 @@ if [ ! -f "$GAMEDIR/gamedata/opensk_manifest.txt" ]; then
   exit 1
 fi
 
+# optional 512 MB zram cushion on low-RAM devices; the port runs fine without it
+ZRAM_ON=""
+if [ -e /dev/zram0 ] && ! grep -qw zram0 /proc/swaps 2>/dev/null; then
+  if $ESUDO sh -c 'echo 512M > /sys/block/zram0/disksize && mkswap /dev/zram0 >/dev/null && swapon /dev/zram0' >/dev/null 2>&1; then
+    ZRAM_ON=1
+  fi
+fi
+
 chmod +x "$GAMEDIR/$BINARY"
 
 $GPTOKEYB2 "$BINARY" > /dev/null 2>&1 &
@@ -40,5 +48,7 @@ $GPTOKEYB2 "$BINARY" > /dev/null 2>&1 &
 pm_platform_helper "$GAMEDIR/$BINARY"
 
 ./$BINARY
+
+[ -n "$ZRAM_ON" ] && $ESUDO swapoff /dev/zram0 >/dev/null 2>&1
 
 pm_finish

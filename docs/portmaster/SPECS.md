@@ -359,8 +359,16 @@ Implications and adjustments:
   `pm_memory_freed` when the engine releases pool memory. If RSS pressure shows up, the first
   knobs are render resolution and shadow quality (S-003/S-007), not cache hacks.
 - microSD: converted data (~6.5 GB) streams from the card; the engine's pak streaming/coalescing
-  applies unchanged. Texture uploads happen lazily on first bind on the render thread; if
-  first-draw hitches show up on device, move uploads into the load step (still render thread,
-  between frames) instead of adding threads.
+  applies unchanged (IO thread, priority heap, read coalescing tuned on a card model at
+  64 KiB gap / 512 KiB max; tune on the real card with
+  `OSK_STREAM_COALESCE=gap_kib,max_kib` without rebuilding). Shim-side overhead review:
+  brand-new textures are now uploaded eagerly at descriptor creation when between passes (the
+  load path), instead of hitching on the first draw that binds them; surface-backed descriptors
+  (display/post/shadow) skip the eager upload. The remaining per-frame shim scans are O(1)-ish
+  (hash caches), and the stream bounce buffer is a single reused allocation.
+- zram cushion (optional, never depended on): `OpenSK.sh` tries to enable a 512 MB zram swap
+  (`/dev/zram0`, only if present and not already active) before launching and turns it off
+  afterwards. Every failure path is silent and the port runs identically without it; the memory
+  budget above must hold with zram absent.
 - Measurement before guessing: Mali counter tooling (Streamline perf counters) on the real
   device decides further optimizations; desktop GLES numbers here are only sanity checks.

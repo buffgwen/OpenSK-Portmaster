@@ -178,6 +178,10 @@ int sceIoMkdir(const char *path, int mode)
 static u32 s_notify[512];
 static SceGxmInitializeParams s_params;
 static int s_gxm_init;
+static int s_scene_depth;
+
+int pm_gl_ready(void) { return s_gxm_init; }
+int pm_scene_depth(void) { return s_scene_depth; }
 
 int sceGxmInitialize(const SceGxmInitializeParams *params)
 {
@@ -1249,6 +1253,7 @@ int sceGxmBeginScene(SceGxmContext *context, unsigned int flags, const SceGxmRen
         c->full_h = c->surf_h;
     }
     c->in_scene = 1;
+    s_scene_depth++;
     pm_gl_invalidate();
     GLuint fbo = c->surface ? pm_surface_fbo(c->surface) : 0;
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -1280,6 +1285,7 @@ int sceGxmEndScene(SceGxmContext *context, const SceGxmNotification *vertexNotif
     if (vertexNotification && vertexNotification->address) *vertexNotification->address = vertexNotification->value;
     if (fragmentNotification && fragmentNotification->address) *fragmentNotification->address = fragmentNotification->value;
     c->in_scene = 0;
+    if (s_scene_depth > 0) s_scene_depth--;
     return 0;
 }
 

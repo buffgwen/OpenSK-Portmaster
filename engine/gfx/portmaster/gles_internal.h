@@ -72,6 +72,8 @@ typedef struct PmBufferRef {
 
 /* ---- texture/document registry hooks (gles_texture.c) ----------------------------------------- */
 void pm_texture_note_init(const SceGxmTexture *t);
+int pm_gl_ready(void);    /* sceGxmInitialize ran (a GL context is expected to be current) */
+int pm_scene_depth(void); /* open scenes on the (single) context; 0 = between passes */
 void pm_texture_dirty_range(const void *ptr, u32 size);
 void pm_memory_freed(const void *ptr, u32 size);
 void pm_track_mem(void *ptr, u32 size, int dynamic);

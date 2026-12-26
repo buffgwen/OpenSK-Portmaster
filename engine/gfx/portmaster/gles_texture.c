@@ -670,8 +670,14 @@ static u32 s_ndesc, s_desc_cap;
 void pm_texture_note_init(const SceGxmTexture *t)
 {
     u32 mips = t->mip_count ? t->mip_count : 1u;
-    PmTexture *e = tex_find(t->data, t->width, t->height, mips, t->format, (u8)t->layout, 0);
+    PmTexture *e = tex_find(t->data, t->width, t->height, mips, t->format, (u8)t->layout, 1);
     if (e) e->dirty = 1;
+    /* Eager upload for brand-new textures created between passes (the streaming/load path):
+     * paying the unswizzle/upload at load time instead of as a hitch on the first draw that
+     * binds the texture. Surface-backed descriptors (display/post/shadow) skip it: their GL
+     * texture comes from the render surface, not the CPU copy. */
+    if (e && !e->tex && pm_gl_ready() && pm_scene_depth() == 0 && !pm_surface_find_for_texture(t))
+        tex_upload(e, t);
     if (t->layout == 0 || t->layout == 3) {
         for (u32 i = 0; i < s_ndesc; i++)
             if (s_desc[i].data == t->data && s_desc[i].w == t->width && s_desc[i].h == t->height &&
