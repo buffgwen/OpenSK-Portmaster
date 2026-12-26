@@ -14,6 +14,7 @@ Status values: `done`, `in progress`, `pending`, `blocked`.
 | S-011 | Maintenance | Keep upstream (j-w-i/OpenSK-Vita) updates mergeable | in progress |
 | S-012 | Renderer | Shader generation and adaptation across two GPUs | in progress |
 | S-013 | Performance | Mali-G31 (Bifrost TBR) and 1 GB / microSD device constraints | in progress |
+| S-014 | Renderer | Vulkan backend detection (PanVK/mesa, max API 1.3) | done (detection) |
 | S-005 | Performance | Configurable frame target below 60 FPS | in progress |
 | S-006 | Performance | Configurable draw distance | in progress |
 | S-007 | Settings | General settings and control remapping | in progress |
@@ -40,6 +41,7 @@ Status values: `done`, `in progress`, `pending`, `blocked`.
 ## S-002 — Native GLES 3.0/3.1 renderer
 
 - Native GLES 3.0/3.1 renderer first; Vulkan is a later backend.
+  Detection of a Vulkan-capable device (loader instance API version clamped to 1.3, `VK_KHR_surface`/`VK_KHR_present` instance extensions) is implemented as S-014; the backend itself lands later.
 - Reuse the existing `engine/gfx/vita/*.c` renderer logic on top of a SceGxm -> GLES compatibility
   shim.
 - Translate all Cg shaders offline at build time to GLSL ES 3.00; reuse gxmcheck metadata for
@@ -412,3 +414,18 @@ Implications and adjustments:
   budget above must hold with zram absent.
 - Measurement before guessing: Mali counter tooling (Streamline perf counters) on the real
   device decides further optimizations; desktop GLES numbers here are only sanity checks.
+
+## S-014 — Vulkan backend detection (PanVK/mesa, max API 1.3)
+
+- Detection only (the SceGxm->Vulkan backend lands later). The probe dlopens the system
+  Vulkan loader (`libvulkan.so.1`, then `libvulkan.so`) and reads the loader instance API
+  version via `vkEnumerateInstanceVersion`, clamped to 1.3 (`VK_API_VERSION_1_3`) as the
+  maximum the G31 supports via Mesa/PanVK.
+- Instance extensions are enumerated via `vkEnumerateInstanceExtensionProperties` (two-call
+  count/poll pattern); the probe reports `VK_KHR_surface` / `VK_KHR_present`.
+- No Vulkan headers are required at build time: the few structs and entry points are declared
+  locally in `engine/gfx/portmaster/vulkan_probe.c` (fork-only location).
+- Selection: `main_portmaster.c` logs the probe result after video init; `OSK_PM_VULKAN=1`
+  logs that the Vulkan backend is requested (it will be selected on devices exposing
+  Vulkan 1.3). GLES 3.1 remains the default backend until the backend lands.
+- Covered by `tests/vulkan.cmake` / `tests/vulkan_probe_test.c` (skip when no loader).

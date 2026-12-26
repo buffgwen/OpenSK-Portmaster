@@ -59,6 +59,7 @@
 #include "game/skills.h"
 #include "game/stats.h"
 #include "gfx/gfx.h"
+#include "gfx/portmaster/vulkan_probe.h"
 #include "gfx/gfx_bench.h"
 #include "hud/hud.h"
 #include <osk/hud.h>
@@ -1734,6 +1735,20 @@ int main(void) {
         OSK_LOGE("video init failed (SDL2 / OpenGL ES 3 context)");
         osk_log_flush();
         return 1;
+    }
+    {
+        /* S-014: Vulkan capability probe (detection/selection only; the
+         * SceGxm->Vulkan backend lands later). Max API version is clamped
+         * to 1.3 (the G31's max via Mesa/PanVK). */
+        OskVulkanProbe vp;
+        if (osk_vulkan_probe(&vp)) {
+            OSK_LOGI("Vulkan: loader api version %04x (max %04x), surface=%d present=%d",
+                     (unsigned)vp.instance_version, (unsigned)vp.max_api_version,
+                     vp.has_surface_ext, vp.has_present_ext);
+            if (getenv("OSK_PM_VULKAN")) OSK_LOGI("Vulkan backend requested (OSK_PM_VULKAN=1); the Vulkan backend will be selected on devices exposing Vulkan 1.3 (max 1.3) with a later SceGxm->Vulkan backend; GLES 3.1 remains the default backend");
+        } else {
+            OSK_LOGI("Vulkan: loader unavailable (libvulkan not found)");
+        }
     }
     if (!getenv("OSK_PM_SKIP_PRECOMPILE")) { /* startup shader compile with progress (S-012) */
         if (osk_pm_shader_cache_present()) {
