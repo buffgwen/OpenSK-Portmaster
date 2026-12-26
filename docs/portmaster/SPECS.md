@@ -428,7 +428,8 @@ Implications and adjustments:
 ## S-014 — Vulkan backend (PanVK/mesa, max API 1.3)
 
 Status: detection done; step 1 (instance + physical device + graphics queue family +
-logical device + queue) done; the SceGxm->Vulkan renderer and swapchain are pending.
+logical device + queue) done; step 2 (SDL Vulkan window + surface + swapchain + image
+views) done; the SceGxm->Vulkan renderer is pending.
 
 - Detection: the probe dlopens the system Vulkan loader (`libvulkan.so.1`, then
   `libvulkan.so`), reads the loader instance API version via `vkEnumerateInstanceVersion`,
@@ -440,15 +441,19 @@ logical device + queue) done; the SceGxm->Vulkan renderer and swapchain are pend
   include) are vendored in `third_party/vulkan/include/vulkan/` (Apache-2.0). They are
   used only by the fork-only Vulkan backend code; the port still does not link against
   `libvulkan` (entry points are dlsym'd).
-- Step 1 backend (`engine/gfx/portmaster/vulkan_backend.c`): creates a Vulkan instance
-  with apiVersion clamped to 1.3, enumerates the physical devices (two-call count/alloc/fill
+- Step 1+2 backend (`engine/gfx/portmaster/vulkan_backend.c`): creates a Vulkan instance
+  with apiVersion clamped to 1.3 and the instance extensions required by SDL
+  (`SDL_Vulkan_GetInstanceExtensions`), an SDL window with `SDL_WINDOW_VULKAN`, a surface
+  (`SDL_Vulkan_CreateSurface`), enumerates the physical devices (two-call count/alloc/fill
   pattern), queries `vkGetPhysicalDeviceQueueFamilyProperties` for the first queue family
-  with `VK_QUEUE_GRAPHICS_BIT`, creates the logical device with one queue from that family
-  and fetches the queue. `osk_vulkan_backend_shutdown` destroys device and instance (entry
-  points other than the loader are dlsym'd; no libvulkan link). Next step: swapchain.
+  with `VK_QUEUE_GRAPHICS_BIT`, creates the logical device with `VK_KHR_swapchain` enabled
+  and one queue from that family, then queries surface capabilities/formats/present modes,
+  creates a swapchain (preferring `VK_FORMAT_*_SRGB` and `VK_PRESENT_MODE_MAILBOX_KHR`,
+  falling back to FIFO) and the image views. `osk_vulkan_backend_shutdown` destroys image
+  views, swapchain, device and instance. Next step: the SceGxm->Vulkan renderer.
 - Selection: `main_portmaster.c` logs the probe result after video init; `OSK_PM_VULKAN=1`
   forces the backend path. If the backend init succeeds it logs the instance (api 1.3)
-  and device/queue readiness with the enumerated device count. GLES 3.1 remains the
-  default renderer until the SceGxm->Vulkan backend lands.
+  and device/queue readiness, the enumerated device count and the swapchain image
+  count. GLES 3.1 remains the default renderer until the SceGxm->Vulkan backend lands.
 - Covered by `tests/vulkan.cmake` / `tests/vulkan_probe_test.c` and
   `tests/vulkan_backend_test.c` (skip when no loader).
