@@ -354,9 +354,6 @@ vs Panfrost):
    precompile) so the first draw of a used pair does not pay the link cost. The link table is
    warmed up; on subsequent runs with a working binary cache the prelink is a no-op (links
    load from cache). This reduces gameplay hitches on first use of a shader pair.
-   Optimization (done): debug/bringup-only shader stages (names starting with `dbg_` or
-   `bringup_`) are skipped on first run, compiled on-demand if ever used. Saves ~1.4% of
-   startup compile time.
 5. ES 3.1: done (see Context above); half-linear and texture LOD bias are core there, and the
    capability detection still covers plain 3.0 contexts.
 6. No renderer-name branching: adaptations key off queried capabilities
