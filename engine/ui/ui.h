@@ -120,7 +120,25 @@ typedef struct OskUiSettings {
     s32 autosave_minutes;        /* "Save on Pause": minutes since the last save (default 15); off = autosave_character 0 */
     f32 fov;                     /* degrees at 4:3, OSK_FOV_MIN..MAX; 0 = the game's own (fDefaultWorldFOV) */
     s32 no_shadows;              /* the sun's shadows switched off (0 = on, as before the setting) */
+    /* PortMaster on-device settings (appended; defaults keep older settings files working): */
+    s32 pm_res;                  /* render resolution index (osk_ui_pm_res below) */
+    s32 pm_aspect;               /* 0 auto (render aspect), 1 = 4:3, 2 = 16:9, 3 = stretch */
+    s32 pm_fps;                  /* target frames per second */
+    f32 pm_drawdist;             /* draw distance multiplier 1..10 */
 } OskUiSettings;
+
+#ifdef OSK_PORTMASTER
+/* Supported render resolutions (keep in sync with the snap table in engine/app/quality.c). */
+static inline int osk_ui_pm_res_count(void) { return 12; }
+static inline void osk_ui_pm_res(int i, u32 *w, u32 *h)
+{
+    static const u16 k[][2] = {{960, 544}, {640, 480}, {800, 600}, {960, 720}, {1024, 768}, {640, 360},
+                               {854, 480}, {960, 540}, {1280, 720}, {720, 408}, {640, 368}, {480, 272}};
+    i = (i < 0 || i >= 12) ? 1 : i; /* 640x480 */
+    *w = k[i][0];
+    *h = k[i][1];
+}
+#endif
 
 enum { OSK_UI_SPELL = 0, OSK_UI_POWER, OSK_UI_SHOUT, OSK_UI_ACTIVE };
 typedef struct OskUiSpell {

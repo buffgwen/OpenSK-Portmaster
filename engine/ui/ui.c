@@ -366,6 +366,12 @@ void osk_ui_init(void) {
     U.settings.quantity_threshold = 5; /* Skyrim.esm iInventoryAskQuantityAt */
     U.settings.dialogue_font_scale = OSK_DIALOGUE_FONT_SCALE_DEFAULT;
     U.settings.autosave_minutes = 15; /* fAutosaveEveryXMins */
+#ifdef OSK_PORTMASTER
+    U.settings.pm_res = 1; /* 640x480 */
+    U.settings.pm_aspect = 0;
+    U.settings.pm_fps = 30;
+    U.settings.pm_drawdist = 1.f;
+#endif
     U.map_scale = 3;
     U.map_follow = 1;
     U.confirm_slot = -1;
@@ -438,7 +444,35 @@ static const char *k_pause[P_COUNT] = {"RESUME", "QUICK SAVE", "SAVE GAME", "LOA
                                        "SETTINGS", "QUIT TO TITLE"};
 enum { T_CONTINUE, T_NEW, T_LOAD, T_SETTINGS, T_COUNT };
 static const char *k_title[T_COUNT] = {"CONTINUE", "NEW GAME", "LOAD GAME", "SETTINGS"};
-enum { S_TIMESCALE, S_HUD, S_INVERT, S_MUSIC, S_CHARACTER, S_BACK, S_COUNT }; /* S_CHARACTER: T-CHARGEN race menu */
+enum {
+    S_TIMESCALE, S_HUD, S_INVERT, S_MUSIC, S_CHARACTER, S_BACK,
+#ifdef OSK_PORTMASTER
+    /* after BACK so the SWF-chrome anchors for rows 0..5 keep their indices; the PortMaster
+     * rows only appear in the fallback settings list (the SWF movie has no such controls) */
+    S_PM_RES, S_PM_ASPECT, S_PM_FPS, S_PM_DRAW, S_PM_SHADOWS,
+#endif
+    S_COUNT
+}; /* S_CHARACTER: T-CHARGEN race menu */
+#ifdef OSK_PORTMASTER
+static const s32 k_pm_fps[] = {15, 20, 24, 30, 40, 60};
+static const f32 k_pm_draw[] = {1.f, 1.5f, 2.f, 2.5f, 3.f, 4.f, 6.f, 10.f};
+static int pm_fps_index(s32 fps)
+{
+    int best = 3;
+    for (int i = 0; i < (int)(sizeof k_pm_fps / sizeof k_pm_fps[0]); i++)
+        if (k_pm_fps[i] == fps) return i;
+    for (int i = 0; i < (int)(sizeof k_pm_fps / sizeof k_pm_fps[0]); i++)
+        if (k_pm_fps[i] < fps) best = i;
+    return best;
+}
+static int pm_draw_index(f32 d)
+{
+    int best = 0;
+    for (int i = 0; i < (int)(sizeof k_pm_draw / sizeof k_pm_draw[0]); i++)
+        if (fabsf(k_pm_draw[i] - d) < fabsf(k_pm_draw[best] - d)) best = i;
+    return best;
+}
+#endif
 
 static int nav(Menu *m, u32 pressed, int count) {
     if (count <= 0) return 0;
@@ -671,6 +705,33 @@ OskUiEvent osk_ui_update(const OskInput *in, const OskUiContext *c, f32 dt) {
                 changed = 1;
                 break;
             }
+#ifdef OSK_PORTMASTER
+            case S_PM_RES: {
+                int v = st->pm_res + d, n = osk_ui_pm_res_count();
+                st->pm_res = v < 0 ? 0 : v >= n ? n - 1 : v;
+                changed = 1;
+                break;
+            }
+            case S_PM_ASPECT: {
+                int v = st->pm_aspect + d;
+                st->pm_aspect = v < 0 ? 0 : v > 3 ? 3 : v;
+                changed = 1;
+                break;
+            }
+            case S_PM_FPS: {
+                int i = pm_fps_index(st->pm_fps) + d, n = (int)(sizeof k_pm_fps / sizeof k_pm_fps[0]);
+                st->pm_fps = k_pm_fps[i < 0 ? 0 : i >= n ? n - 1 : i];
+                changed = 1;
+                break;
+            }
+            case S_PM_DRAW: {
+                int i = pm_draw_index(st->pm_drawdist) + d, n = (int)(sizeof k_pm_draw / sizeof k_pm_draw[0]);
+                st->pm_drawdist = k_pm_draw[i < 0 ? 0 : i >= n ? n - 1 : i];
+                changed = 1;
+                break;
+            }
+            case S_PM_SHADOWS: st->no_shadows = !st->no_shadows; changed = 1; break;
+#endif
             default: break;
             }
         }
@@ -860,7 +921,19 @@ static void draw_settings(const OskUiDraw *d) {
     snprintf(rows[S_MUSIC], 64, "MUSIC VOLUME     $ %3d%%;", (int)lroundf(s->music_volume * 100.f));
     snprintf(rows[S_CHARACTER], 64, "CHARACTER (RACE MENU)");
     snprintf(rows[S_BACK], 64, "BACK");
-    const char *items[S_COUNT] = {rows[0], rows[1], rows[2], rows[3], rows[4], rows[5]};
+#ifdef OSK_PORTMASTER
+    {
+        u32 rw = 0, rh = 0;
+        osk_ui_pm_res(s->pm_res, &rw, &rh);
+        snprintf(rows[S_PM_RES], 64, "RESOLUTION       $ %ux%u;", (unsigned)rw, (unsigned)rh);
+        snprintf(rows[S_PM_ASPECT], 64, "ASPECT           $ %-4s;", s->pm_aspect == 1 ? "4:3" : s->pm_aspect == 2 ? "16:9" : s->pm_aspect == 3 ? "FULL" : "AUTO");
+        snprintf(rows[S_PM_FPS], 64, "FPS TARGET       $ %-4d;", (int)s->pm_fps);
+        snprintf(rows[S_PM_DRAW], 64, "DRAW DISTANCE    $ %.1f;", (double)s->pm_drawdist);
+        snprintf(rows[S_PM_SHADOWS], 64, "SHADOWS          $ %-4s;", s->no_shadows ? "OFF" : "ON");
+    }
+#endif
+    const char *items[S_COUNT];
+    for (int i = 0; i < S_COUNT; i++) items[i] = rows[i];
     draw_list_menu(d, "SETTINGS", items, S_COUNT, U.m[OSK_UI_SETTINGS].sel, NULL, "$; CHANGE");
 }
 
@@ -992,19 +1065,43 @@ int osk_ui_build_art(OskHudList *o, const OskUiContext *c) {
         } else {
             const char *category[1] = {"SETTINGS"};
             ui_menu_system_categories(o, category, 1, 0);
-            const char *labels[S_COUNT] = {"TIME SCALE", "DEBUG HUD", "INVERT Y", "MUSIC", "CHARACTER", "BACK"};
+            const char *labels[S_COUNT] = {"TIME SCALE", "DEBUG HUD", "INVERT Y", "MUSIC", "CHARACTER", "BACK"
+#ifdef OSK_PORTMASTER
+                ,
+                "RESOLUTION", "ASPECT", "FPS TARGET", "DRAW DISTANCE", "SHADOWS"
+#endif
+            };
             for (int row = 0; row < S_COUNT; row++) {
                 char anchor[32]; snprintf(anchor, sizeof anchor, "text_sys_setting%d", row);
                 f32 alpha = row == U.m[OSK_UI_SETTINGS].sel ? 1.f : .45f;
                 ui_menu_anchor(o, anchor, alpha, labels[row]);
-                if (row == S_TIMESCALE || row == S_MUSIC) {
+                if (row == S_TIMESCALE || row == S_MUSIC
+#ifdef OSK_PORTMASTER
+                    || row == S_PM_RES || row == S_PM_ASPECT || row == S_PM_FPS || row == S_PM_DRAW
+#endif
+                ) {
                     char value[24];
                     if (row == S_TIMESCALE) snprintf(value, sizeof value, "%.0f", (double)U.settings.timescale);
-                    else snprintf(value, sizeof value, "%d%%", (int)lroundf(U.settings.music_volume * 100.f));
+                    else if (row == S_MUSIC) snprintf(value, sizeof value, "%d%%", (int)lroundf(U.settings.music_volume * 100.f));
+#ifdef OSK_PORTMASTER
+                    else if (row == S_PM_RES) { u32 rw = 0, rh = 0; osk_ui_pm_res(U.settings.pm_res, &rw, &rh); snprintf(value, sizeof value, "%ux%u", (unsigned)rw, (unsigned)rh); }
+                    else if (row == S_PM_ASPECT) snprintf(value, sizeof value, "%s", U.settings.pm_aspect == 1 ? "4:3" : U.settings.pm_aspect == 2 ? "16:9" : U.settings.pm_aspect == 3 ? "FULL" : "AUTO");
+                    else if (row == S_PM_FPS) snprintf(value, sizeof value, "%d", (int)U.settings.pm_fps);
+                    else snprintf(value, sizeof value, "%.1f", (double)U.settings.pm_drawdist);
+#endif
                     snprintf(anchor, sizeof anchor, "sys_step%d", row); ui_menu_sprite(o, anchor);
                     snprintf(anchor, sizeof anchor, "text_sys_value%d", row); ui_menu_anchor(o, anchor, alpha, value);
-                } else if (row == S_HUD || row == S_INVERT) {
-                    int on = row == S_HUD ? U.settings.hud : U.settings.invert_y;
+                } else if (row == S_HUD || row == S_INVERT
+#ifdef OSK_PORTMASTER
+                           || row == S_PM_SHADOWS
+#endif
+                ) {
+                    int on = row == S_HUD ? U.settings.hud : row == S_INVERT ? U.settings.invert_y
+#ifdef OSK_PORTMASTER
+                             : !U.settings.no_shadows;
+#else
+                             : 0;
+#endif
                     snprintf(anchor, sizeof anchor, "sys_check%d_%d", row, on != 0); ui_menu_sprite(o, anchor);
                 }
             }
@@ -1144,6 +1241,12 @@ int osk_ui_settings_from_image(const void *data, u32 size) {
     if (!(s.fov >= OSK_FOV_MIN && s.fov <= OSK_FOV_MAX)) s.fov = 0.f;
     if (s.quantity_threshold < 2) s.quantity_threshold = 5;
     if (s.autosave_minutes < 1 || s.autosave_minutes > 1440) s.autosave_minutes = 15;
+#ifdef OSK_PORTMASTER
+    if (s.pm_res < 0 || s.pm_res >= osk_ui_pm_res_count()) s.pm_res = 1;
+    if (s.pm_aspect < 0 || s.pm_aspect > 3) s.pm_aspect = 0;
+    if (s.pm_fps < 10 || s.pm_fps > 60) s.pm_fps = 30;
+    if (!(s.pm_drawdist >= 1.f && s.pm_drawdist <= 10.f)) s.pm_drawdist = 1.f;
+#endif
     {
         int any_bind = 0;
         for (int i = 0; i < OSK_ACT_COUNT; i++)

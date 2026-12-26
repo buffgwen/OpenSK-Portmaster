@@ -667,8 +667,34 @@ static void ui_context(OskUiContext *c, const OskAppFrame *F) {
     c->perks = osk_app_player_perks();
 }
 
+static OskPmConfig *s_pm_cfg;
+static OskQuality *s_pm_q;
+
 static void apply_settings(void) {
     const OskUiSettings *st = osk_ui_settings();
+    if (s_pm_cfg) { /* PortMaster rows (fallback settings UI): persist to conf, apply what can run live */
+        OskPmConfig *pm = s_pm_cfg;
+        u32 rw = 0, rh = 0;
+        osk_ui_pm_res(st->pm_res, &rw, &rh);
+        pm->render_w = rw, pm->render_h = rh;
+        pm->aspect_mode = st->pm_aspect == 3 ? OSK_PM_ASPECT_STRETCH : st->pm_aspect >= 1 ? OSK_PM_ASPECT_FIXED : OSK_PM_ASPECT_AUTO;
+        pm->aspect = st->pm_aspect == 2 ? 16.f / 9.f : st->pm_aspect == 1 ? 4.f / 3.f : 0.f;
+        pm->fps = st->pm_fps < 10 ? 10 : st->pm_fps > 60 ? 60 : (u32)st->pm_fps;
+        pm->draw_distance = st->pm_drawdist < 1.f ? 1.f : st->pm_drawdist > 10.f ? 10.f : st->pm_drawdist;
+        pm->shadows = !st->no_shadows;
+        osk_pm_config_save(pm, "conf/opensk.cfg");
+        osk_pm_set_display_aspect(pm->aspect_mode == OSK_PM_ASPECT_STRETCH ? 2 : pm->aspect_mode == OSK_PM_ASPECT_FIXED ? 1 : 0,
+                                  osk_pm_config_internal_aspect(pm));
+        if (s_pm_q) {
+            OskQuality tmp;
+            osk_pm_config_apply_quality(pm, &tmp);
+            s_pm_q->vblank_interval = tmp.vblank_interval, s_pm_q->pacing = tmp.pacing;
+            s_pm_q->frame_dt = tmp.frame_dt, s_pm_q->frame_budget_ms = tmp.frame_budget_ms;
+            osk_gfx_set_vblank_interval(tmp.vblank_interval);
+            osk_pm_set_fps_cap(tmp.vblank_interval == 0 ? (int)pm->fps : 0);
+        }
+        OSK_LOGI("cfg: settings applied (resolution/aspect/draw distance take full effect on restart)");
+    }
     OskAppOptions o = {.timescale = st->timescale, .invert_y = st->invert_y, .music_volume = st->music_volume, .effects_volume = st->effects_volume,
                        .voice_volume = st->voice_volume, .master_volume = file_present("gamedata/mute.txt") ? 0.f : st->master_volume, .look = st->look, .hud_opacity = st->hud_opacity,
                        .difficulty = st->difficulty, .crosshair = st->crosshair, .floating_markers = st->floating_markers,
@@ -1618,6 +1644,7 @@ int main(void) {
 
     /* PortMaster configuration: conf/opensk.cfg (resolution, aspect, fps target, draw distance, shadows). */
     static OskPmConfig PM;
+    s_pm_cfg = &PM;
     {
         osk_pm_config_defaults(&PM);
         int loaded = osk_pm_config_load(&PM, "conf/opensk.cfg");
@@ -1646,6 +1673,7 @@ int main(void) {
         OSK_LOGI("shaders: precompiled in %.1f s", (double)(osk_time_us() - t0) / 1e6);
     }
     static OskQuality Q;
+    s_pm_q = &Q;
     osk_pm_config_apply_quality(&PM, &Q);
     {
         /* Optional legacy A/B overrides when the matching files exist next to the paks. */
@@ -1825,6 +1853,19 @@ int main(void) {
         if (n > 0 && osk_ui_settings_from_image(img, (u32)n)) OSK_LOGI("save: settings loaded");
         if (!PM.shadows) osk_ui_settings()->no_shadows = 1;
         if (PM.fov > 0.f) osk_ui_settings()->fov = PM.fov;
+        { /* conf is the startup source of truth for the PortMaster rows */
+            OskUiSettings *st = osk_ui_settings();
+            st->pm_fps = (s32)PM.fps;
+            st->pm_drawdist = PM.draw_distance;
+            st->pm_aspect = PM.aspect_mode == OSK_PM_ASPECT_STRETCH ? 3
+                          : PM.aspect_mode == OSK_PM_ASPECT_FIXED ? (PM.aspect > 1.6f ? 2 : 1) : 0;
+            st->pm_res = 1;
+            for (int i = 0; i < osk_ui_pm_res_count(); i++) {
+                u32 rw = 0, rh = 0;
+                osk_ui_pm_res(i, &rw, &rh);
+                if (rw == PM.render_w && rh == PM.render_h) st->pm_res = i;
+            }
+        }
         osk_pm_set_display_aspect(PM.aspect_mode == OSK_PM_ASPECT_STRETCH ? 2 : PM.aspect_mode == OSK_PM_ASPECT_FIXED ? 1 : 0,
                                   osk_pm_config_internal_aspect(&PM));
         osk_pm_set_fps_cap(Q.vblank_interval == 0 ? (int)PM.fps : 0);
