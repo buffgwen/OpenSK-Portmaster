@@ -41,6 +41,7 @@ static void ext_check(void)
     s_has_half_cb = strstr(e, "GL_EXT_color_buffer_half_float") != NULL;
     s_has_float_cb = strstr(e, "GL_EXT_color_buffer_float") != NULL;
     s_has_lod_bias = strstr(e, "GL_EXT_texture_lod_bias") != NULL;
+    if (getenv("OSK_PM_FORCE_CPU_BC")) s_has_s3tc = s_has_rgtc = 0; /* debug/workaround: always CPU-decode BC */
     PM_LOGI("GL %s / %s: s3tc=%d rgtc=%d half_cb=%d float_cb=%d lod_bias=%d", glGetString(GL_VERSION), glGetString(GL_RENDERER),
             s_has_s3tc, s_has_rgtc, s_has_half_cb, s_has_float_cb, s_has_lod_bias);
 }
@@ -235,8 +236,8 @@ static void bc_color_block(const u8 *src, int dxt3_four_color, u8 out[16][4])
 
 static void bc_alpha_block(const u8 *src, u8 out[16])
 {
-    u32 bits = 0;
-    for (int i = 0; i < 6; i++) bits |= (u32)src[2 + i] << (8 * i);
+    u64 bits = 0; /* 16 indices x 3 bits = 48 bits */
+    for (int i = 0; i < 6; i++) bits |= (u64)src[2 + i] << (8 * i);
     u8 a0 = src[0], a1 = src[1];
     u8 pal[8];
     pal[0] = a0;

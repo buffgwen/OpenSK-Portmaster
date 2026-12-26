@@ -59,7 +59,10 @@ Status values: `done`, `in progress`, `pending`, `blocked`.
   The tile origin is now derived with `gfx_tl_swizzle_index` directly, so any tile grid works, not
   only the 4x4 shadow grid. Depth readback (`force_store`) is likewise verified: a quadrant drawn
   at depth 0.25 over a 0.5 clear reads back packed into the 32x32 tile layout with the exact
-  16-bit-expanded values, tile edges included.
+  16-bit-expanded values, tile edges included. BC1/BC4_R111 sampling is verified through both the
+  native S3TC/RGTC path and the CPU decode fallback (forced with `OSK_PM_FORCE_CPU_BC=1`); the
+  fallback's alpha-block decoder now reads all 48 index bits (it previously truncated to 32,
+  corrupting BC3/BC4/BC5 alpha for pixels 11..15 of each block).
 
 ## S-003 — Resolution, aspect and adjustable render resolution
 
