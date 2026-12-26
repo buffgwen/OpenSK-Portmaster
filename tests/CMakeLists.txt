@@ -1,7 +1,4 @@
 # Host tests (owner: test infra). osk_add_test(name sources... LIBS ...) registers a ctest.
-# Vulkan backend tests compile vulkan_backend.c, which includes <vulkan/vulkan.h>
-# from the vendored headers in third_party/vulkan.
-include_directories(${OSK_ROOT}/third_party/vulkan/include)
 function(osk_add_test name)
   cmake_parse_arguments(T "" "" "LIBS" ${ARGN})
   add_executable(${name} ${T_UNPARSED_ARGUMENTS})

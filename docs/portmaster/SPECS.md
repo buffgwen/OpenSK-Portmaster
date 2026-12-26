@@ -8,13 +8,12 @@ Status values: `done`, `in progress`, `pending`, `blocked`.
 | ID | Area | Title | Status |
 |---|---|---|---|
 | S-001 | Platform | OpenSK-Vita to PortMaster port | in progress |
-| S-002 | Renderer | Native GLES 3.0/3.1 backend (Vulkan later) | in progress |
+| S-002 | Renderer | Native GLES 3.0/3.1 backend | in progress |
 | S-003 | Video | Resolution, aspect ratio and adjustable render resolution | in progress |
 | S-004 | HUD | HUD switches between 4:3 and 16:9 based on resolution | in progress |
 | S-011 | Maintenance | Keep upstream (j-w-i/OpenSK-Vita) updates mergeable | in progress |
 | S-012 | Renderer | Shader generation and adaptation across two GPUs | in progress |
 | S-013 | Performance | Mali-G31 (Bifrost TBR) and 1 GB / microSD device constraints | in progress |
-| S-014 | Renderer | Vulkan backend (PanVK/mesa, max API 1.3) | in progress (detection + instance/device/swapchain/render step) |
 | S-005 | Performance | Configurable frame target below 60 FPS | in progress |
 | S-006 | Performance | Configurable draw distance | in progress |
 | S-007 | Settings | General settings and control remapping | in progress |
@@ -40,8 +39,7 @@ Status values: `done`, `in progress`, `pending`, `blocked`.
 
 ## S-002 — Native GLES 3.0/3.1 renderer
 
-- Native GLES 3.0/3.1 renderer first; Vulkan is a later backend.
-  Detection of a Vulkan-capable device (loader instance API version clamped to 1.3, `VK_KHR_surface`/`VK_KHR_present` instance extensions) is implemented as S-014; the backend itself lands later.
+- Native GLES 3.0/3.1 renderer (ES 3.1 preferred, ES 3.0 fallback). Vulkan is no longer in scope; the port focuses on OpenGL ES 3.1.
 - Reuse the existing `engine/gfx/vita/*.c` renderer logic on top of a SceGxm -> GLES compatibility
   shim.
 - Translate all Cg shaders offline at build time to GLSL ES 3.00; reuse gxmcheck metadata for
@@ -424,42 +422,3 @@ Implications and adjustments:
   (llvmpipe), i.e. no NVIDIA-only GL usage was found. Panfrost DRI is present in the system
   (`/usr/lib/dri/panfrost_dri.so`); it cannot be exercised on this host (no Mali GPU), so
   Panfrost-specific validation stays on-device.
-
-## S-014 — Vulkan backend (PanVK/mesa, max API 1.3)
-
-Status: detection done; step 1 (instance + physical device + graphics queue family +
-logical device + queue) done; step 2 (SDL Vulkan window + surface + swapchain + image
-views) done; step 3a (render pass + framebuffers + command pool/buffers + sync
-objects + a basic clear+present frame) done; the SceGxm->Vulkan renderer is pending.
-
-- Detection: the probe dlopens the system Vulkan loader (`libvulkan.so.1`, then
-  `libvulkan.so`), reads the loader instance API version via `vkEnumerateInstanceVersion`,
-  clamps it to 1.3 (`VK_API_VERSION_1_3`) as the maximum the G31 supports via
-  Mesa/PanVK, and enumerates instance extensions (two-call count/poll pattern), reporting
-  `VK_KHR_surface` / `VK_KHR_present`.
-- Vendored headers: official Khronos Vulkan-Headers 1.3.296.0 headers
-  (`vulkan.h`, `vulkan_core.h`, `vk_platform.h` plus the `vk_video/*` headers they
-  include) are vendored in `third_party/vulkan/include/vulkan/` (Apache-2.0). They are
-  used only by the fork-only Vulkan backend code; the port still does not link against
-  `libvulkan` (entry points are dlsym'd).
-- Step 1+2+3a backend (`engine/gfx/portmaster/vulkan_backend.c`): creates a Vulkan
-  instance with apiVersion clamped to 1.3 and the instance extensions required by SDL
-  (`SDL_Vulkan_GetInstanceExtensions`), an SDL window with `SDL_WINDOW_VULKAN`, a surface
-  (`SDL_Vulkan_CreateSurface`), enumerates the physical devices (two-call count/alloc/fill
-  pattern), queries `vkGetPhysicalDeviceQueueFamilyProperties` for the first queue family
-  with `VK_QUEUE_GRAPHICS_BIT`, creates the logical device with `VK_KHR_swapchain` enabled
-  and one queue from that family, then queries surface capabilities/formats/present modes,
-  creates a swapchain (preferring `VK_FORMAT_*_SRGB` and `VK_PRESENT_MODE_MAILBOX_KHR`,
-  falling back to FIFO) and the image views, a render pass (clear+store, present-src
-  final layout), one framebuffer per swapchain image, a command pool + one command buffer
-  per image (recorded to clear to a color), image-available/render-finished semaphores and
-  an in-flight fence, and `osk_vulkan_backend_render_frame()` (acquire, submit, present).
-  `osk_vulkan_backend_shutdown` destroys views, swapchain, device and instance. Next step:
-  the SceGxm->Vulkan renderer (pipelines, descriptors, draw calls).
-- Selection: `main_portmaster.c` logs the probe result after video init; `OSK_PM_VULKAN=1`
-  forces the backend path. If the backend init succeeds it logs the instance (api 1.3)
-  and device/queue readiness, the enumerated device count, the swapchain image count
-  and render pass/frame readiness. GLES 3.1 remains the default renderer until the
-  SceGxm->Vulkan backend lands.
-- Covered by `tests/vulkan.cmake` / `tests/vulkan_probe_test.c` and
-  `tests/vulkan_backend_test.c` (skip when no loader).
