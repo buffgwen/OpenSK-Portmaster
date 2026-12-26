@@ -154,11 +154,15 @@ Implementation notes:
 - Mapping: 60 -> vblank 1, 30 -> vblank 2, 20 -> vblank 3, 15 -> vblank 4; 40 -> pacing 40 /
   vblank 1; other values use the platform FPS cap with `vblank_interval=0`.
 - Main-loop dt quantizes only when `vblank_interval > 0`.
+- Covered by `tests/portmaster_config_test.c` (host): the full FPS mapping table above plus the
+  dt/budget derivation.
 
 ## S-006 — Configurable draw distance
 
 - Configurable draw distance (`draw_distance=`, range 1.0..10.0, default 1.0).
 - Applied through the quality profile (`osk_quality_apply_drawdist`) and logged.
+- Covered by `tests/portmaster_config_test.c` (parse, clamp to 10, `drawdist_mult` propagation) and
+  the existing `test_app_quality` draw-distance scaling checks.
 
 ## S-007 — General settings and control remapping
 
@@ -171,6 +175,9 @@ Implementation notes:
 - Deadzone configurable (default 0.20).
 - Control remapping must be available in-game, including for the fallback UI if the SWF UI is not
   used; settings persist in the save/settings file.
+- The `conf/opensk.cfg` parser/defaults/save round-trip and the internal aspect derivation
+  (fixed aspect overrides render aspect; stretch follows render) are covered by
+  `tests/portmaster_config_test.c`.
 - In-game PortMaster options menu (or equivalent accessible settings path) should let the user
   adjust resolution, aspect, FPS target, draw distance, shadows and controls.
 
