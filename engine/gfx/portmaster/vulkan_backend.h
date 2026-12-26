@@ -1,6 +1,7 @@
-/* Vulkan backend layer (S-014 step 1): creates a Vulkan instance and
- * enumerates the physical devices (device + queue creation is the next
- * step; the renderer itself still runs on GLES). */
+/* Vulkan backend layer (S-014 step 1): creates a Vulkan instance, picks the
+ * first physical device, finds a graphics queue family, creates the logical
+ * device and its queue. The renderer itself still runs on GLES until the
+ * SceGxm->Vulkan backend lands. */
 #ifndef OSK_VULKAN_BACKEND_H
 #define OSK_VULKAN_BACKEND_H
 
@@ -8,16 +9,18 @@
 
 typedef struct OskVulkanBackend {
     void *instance;
-    void *device;          /* may be NULL until the device step lands */
-    void *queue;          /* may be NULL until the device step lands */
+    void *device;
+    void *queue;
     uint32_t device_count;
+    uint32_t queue_family;
 } OskVulkanBackend;
 
-/* Create an instance (apiVersion clamped to 1.3) and enumerate the
- * physical devices. Returns 1 on success. */
+/* Create an instance (apiVersion clamped to 1.3), enumerate the physical
+ * devices and create a logical device with one graphics queue. Returns 1 on
+ * success (all handles valid). */
 int osk_vulkan_backend_init(void);
 
-/* Release the created Vulkan objects (no-op if never created). */
+/* Destroy the created Vulkan objects (no-op if never created). */
 void osk_vulkan_backend_shutdown(void);
 
 /* Non-zero once a successful init has been stored (cached). */
